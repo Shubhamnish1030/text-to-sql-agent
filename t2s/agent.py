@@ -12,7 +12,7 @@ from typing import Any, Callable
 
 import anthropic
 
-from .db import QueryResult
+from .db import DEFAULT_MAX_ROWS, QueryResult
 from .tools import TOOLS, ToolError, describe_call, execute_tool
 
 DEFAULT_MODEL = "claude-opus-5-5"
@@ -74,12 +74,14 @@ class TextToSQLAgent:
         model: str = DEFAULT_MODEL,
         effort: str = "medium",
         max_turns: int = 15,
+        max_rows: int = DEFAULT_MAX_ROWS,
     ):
         self.db = db
         self.client = client or anthropic.Anthropic()
         self.model = model
         self.effort = effort
         self.max_turns = max_turns
+        self.max_rows = max_rows
         self.system = system_prompt(getattr(db, "dialect_label", "SQLite"))
 
     def _call_model(self, messages: list[dict[str, Any]]):
@@ -129,7 +131,7 @@ class TextToSQLAgent:
             for call in tool_calls:
                 args = dict(call.input or {})
                 try:
-                    text, result = execute_tool(self.db, call.name, args)
+                    text, result = execute_tool(self.db, call.name, args, max_rows=self.max_rows)
                     is_error = False
                 except ToolError as e:
                     text, result, is_error = f"Error: {e}", None, True

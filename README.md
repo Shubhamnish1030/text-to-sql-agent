@@ -68,6 +68,7 @@ python -m t2s "Which 5 artists have the most albums?"
 python -m t2s                                # interactive mode
 python -m t2s --db path/to/your.db "..."     # any SQLite database
 python -m t2s --effort low "..."             # cheaper/faster
+python -m t2s --max-rows 50 "..."            # cap the rows a query returns (default 200)
 ```
 
 **Your own PostgreSQL / MySQL database**

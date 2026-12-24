@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from .db import Database, QueryResult, UnsafeQueryError, format_result
+from .db import DEFAULT_MAX_ROWS, Database, QueryResult, UnsafeQueryError, format_result
 
 
 def _schema(properties: dict, required: list[str]) -> dict:
@@ -85,8 +85,12 @@ class ToolError(Exception):
     """An expected failure the model should see and recover from."""
 
 
-def execute_tool(db: Database, name: str, args: dict[str, Any]) -> tuple[str, QueryResult | None]:
+def execute_tool(
+    db: Database, name: str, args: dict[str, Any], max_rows: int = DEFAULT_MAX_ROWS
+) -> tuple[str, QueryResult | None]:
     """Run one tool call. Returns (text for the model, query result if any).
+
+    max_rows caps how many rows a query returns.
 
     Raises ToolError for problems the model can fix (bad SQL, unknown table).
     """
@@ -99,7 +103,7 @@ def execute_tool(db: Database, name: str, args: dict[str, Any]) -> tuple[str, Qu
             result = db.sample_rows(args["table"], args.get("limit", 3))
             return format_result(result), result
         if name in ("run_query", "final_answer"):
-            result = db.run_query(args["sql"])
+            result = db.run_query(args["sql"], max_rows=max_rows)
             return format_result(result), result
     except (UnsafeQueryError, ValueError, TimeoutError) as e:
         raise ToolError(str(e)) from e

@@ -14,7 +14,7 @@ from pathlib import Path
 import anthropic
 
 from .agent import DEFAULT_MODEL, AgentResult, Step, TextToSQLAgent
-from .db import format_result
+from .db import DEFAULT_MAX_ROWS, format_result
 from .sqldb import open_database
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "chinook.db"
@@ -41,6 +41,16 @@ def _print_result(res: AgentResult) -> None:
     )
 
 
+def _positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be a whole number of at least 1, got {value!r}")
+    return number
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="t2s", description="Ask questions about a SQLite, PostgreSQL or MySQL database.")
     p.add_argument("question", nargs="*", help="Question to ask (omit for interactive mode).")
@@ -53,11 +63,17 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--schema", default=None, help="Postgres schema / MySQL database to explore.")
     p.add_argument("--model", default=DEFAULT_MODEL)
     p.add_argument("--effort", default="medium", choices=["low", "medium", "high", "xhigh", "max"])
+    p.add_argument(
+        "--max-rows",
+        type=_positive_int,
+        default=DEFAULT_MAX_ROWS,
+        help=f"Most rows a query may return (default: {DEFAULT_MAX_ROWS}).",
+    )
     p.add_argument("--quiet", action="store_true", help="Don't print the agent's tool calls.")
     args = p.parse_args(argv)
 
     db = open_database(args.db, schema=args.schema)
-    agent = TextToSQLAgent(db, model=args.model, effort=args.effort)
+    agent = TextToSQLAgent(db, model=args.model, effort=args.effort, max_rows=args.max_rows)
     on_step = None if args.quiet else _print_step
 
     def ask(q: str) -> None:

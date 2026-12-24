@@ -2,6 +2,9 @@
 
 from types import SimpleNamespace as NS
 
+import pytest
+
+from t2s.__main__ import main
 from t2s.agent import TextToSQLAgent
 
 
@@ -100,3 +103,29 @@ def test_request_shape(db):
     assert req["thinking"] == {"type": "adaptive"}
     assert req["fallbacks"] == "default"
     assert all(t["strict"] and t["input_schema"]["additionalProperties"] is False for t in req["tools"])
+
+
+def test_max_rows_caps_query_results(db):
+    client = FakeClient([
+        reply(tool_use("t1", "run_query", sql="SELECT TrackId FROM Track")),
+        reply(tool_use("t2", "final_answer", sql="SELECT TrackId FROM Track", answer="many")),
+    ])
+    res = TextToSQLAgent(db, client=client, max_rows=5).ask("list the tracks")
+    assert len(res.result.rows) == 5 and res.result.truncated
+    # The model was told the result was cut off, not that the table has 5 rows.
+    first_result = client.requests[1]["messages"][-1]["content"][0]["content"]
+    assert "5+" in first_result
+
+
+def test_default_row_cap_is_unchanged(db):
+    client = FakeClient([reply(tool_use("t1", "final_answer", sql="SELECT TrackId FROM Track", answer="many"))])
+    res = TextToSQLAgent(db, client=client).ask("list the tracks")
+    assert len(res.result.rows) == 200 and res.result.truncated
+
+
+@pytest.mark.parametrize("value", ["0", "-3", "abc"])
+def test_cli_rejects_a_bad_max_rows(value, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--max-rows", value, "a question"])
+    assert exit_info.value.code == 2
+    assert "--max-rows" in capsys.readouterr().err
