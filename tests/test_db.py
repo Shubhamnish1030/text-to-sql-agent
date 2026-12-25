@@ -14,6 +14,14 @@ from t2s.db import UnsafeQueryError, check_read_only, format_result
     "SELECT replace(Name, 'a', 'b') FROM Artist",  # replace() function is allowed
     "SELECT Name FROM Artist ORDER BY Name OFFSET 5",  # 'set' inside 'offset' is fine
     "SELECT 'for update' AS note",
+    # comments and strings can mention anything
+    "SELECT 1 /* DELETE FROM Track */",
+    "/* monthly report */ SELECT 1",
+    "SELECT ';' AS s",
+    "SELECT 'it''s; DROP TABLE Track' AS s",       # '' is an escaped quote, the string goes on
+    # WITH queries that only read
+    "WITH a AS (SELECT 1 AS x), b AS (SELECT x FROM a) SELECT * FROM b",
+    "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 3) SELECT x FROM n",
 ])
 def test_allows_read_only(sql):
     assert check_read_only(sql)
@@ -29,6 +37,17 @@ def test_allows_read_only(sql):
     "PRAGMA table_info(Track)",
     "ATTACH DATABASE 'x.db' AS x",
     "WITH x AS (SELECT 1) DELETE FROM Track",
+    "WITH x AS (SELECT 1) INSERT INTO Genre SELECT 99, 'x'",
+    "   \n ",
+    "-- nothing but a comment",
+    # a comment must not hide a write
+    "/* SELECT */ DELETE FROM Track",
+    "SELECT 1 /* note */; DELETE FROM Track",
+    "SELECT 1 -- note\n; DELETE FROM Track",
+    "SELECT 1 /* never closed ; DELETE FROM Track",
+    # two statements in one string
+    "SELECT 1; SELECT 2",
+    "SELECT 'it''s'; DROP TABLE Track",            # the string ends before the ';'
     # Postgres / MySQL: writes, locks and file access hidden inside a SELECT
     "SELECT * INTO new_table FROM Track",
     "SELECT * FROM Track INTO OUTFILE '/tmp/x.csv'",
