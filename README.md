@@ -148,6 +148,7 @@ The comparison ([`t2s/compare.py`](t2s/compare.py)) ignores row order, rounds fl
 python evals/run_eval.py              # all 20 questions (real API calls)
 python evals/run_eval.py --limit 5
 python evals/run_eval.py --effort low # compare settings
+python evals/run_eval.py --output run.json   # choose the results file
 ```
 
 Results are saved to `evals/results/` with per-question SQL, answers, tool-call counts and token usage, so you can compare models and effort levels.

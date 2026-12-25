@@ -3,6 +3,7 @@
     python evals/run_eval.py                 # all questions
     python evals/run_eval.py --limit 5       # first 5
     python evals/run_eval.py --ids q07 q15   # specific questions
+    python evals/run_eval.py --output out.json   # choose where the results go
 
 Each run makes real API calls (roughly 4-8 model calls per question).
 """
@@ -24,7 +25,7 @@ from t2s.agent import DEFAULT_MODEL  # noqa: E402
 from t2s.compare import results_match  # noqa: E402
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--db", default=str(ROOT / "data" / "chinook.db"))
     p.add_argument("--questions", default=str(ROOT / "evals" / "questions.json"))
@@ -32,7 +33,8 @@ def main() -> int:
     p.add_argument("--effort", default="medium")
     p.add_argument("--limit", type=int)
     p.add_argument("--ids", nargs="*")
-    args = p.parse_args()
+    p.add_argument("--output", metavar="FILE", help="Save the results to FILE instead of evals/results/.")
+    args = p.parse_args(argv)
 
     questions = json.loads(Path(args.questions).read_text())
     if args.ids:
@@ -86,12 +88,16 @@ def main() -> int:
         print(f"  {lvl:<6} {ok}/{tot}")
     print(f"Tokens: {tokens_in} in / {tokens_out} out   Time: {time.time() - t0:.0f}s")
 
-    out_dir = ROOT / "evals" / "results"
-    out_dir.mkdir(exist_ok=True)
-    out = out_dir / f"{datetime.now():%Y%m%d-%H%M%S}-{args.model}-{args.effort}.json"
+    if args.output:
+        out = Path(args.output).resolve()
+        out.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        out_dir = ROOT / "evals" / "results"
+        out_dir.mkdir(exist_ok=True)
+        out = out_dir / f"{datetime.now():%Y%m%d-%H%M%S}-{args.model}-{args.effort}.json"
     out.write_text(json.dumps({"model": args.model, "effort": args.effort, "accuracy": passed / n,
                                "tokens_in": tokens_in, "tokens_out": tokens_out, "results": records}, indent=2))
-    print(f"Saved {out.relative_to(ROOT)}")
+    print(f"Saved {out.relative_to(ROOT) if out.is_relative_to(ROOT) else out}")
     return 0 if passed == n else 1
 
 
