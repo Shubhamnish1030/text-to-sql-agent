@@ -1,9 +1,12 @@
 """Agent-loop tests with a scripted fake client -- no API key or network needed."""
 
+import json
 from types import SimpleNamespace as NS
 
 import pytest
 
+import t2s.__main__ as cli
+from conftest import DB_PATH
 from t2s.__main__ import main
 from t2s.agent import TextToSQLAgent
 
@@ -129,3 +132,48 @@ def test_cli_rejects_a_bad_max_rows(value, capsys):
         main(["--max-rows", value, "a question"])
     assert exit_info.value.code == 2
     assert "--max-rows" in capsys.readouterr().err
+
+
+def _run_cli_with(monkeypatch, replies, *argv):
+    client = FakeClient(replies)
+    monkeypatch.setattr(cli, "TextToSQLAgent", lambda db, **kw: TextToSQLAgent(db, client=client, **kw))
+    return main(["--db", str(DB_PATH), *argv])
+
+
+def test_cli_json_prints_answer_sql_and_rows(db, monkeypatch, capsys):
+    sql = "SELECT Name, GenreId FROM Genre ORDER BY GenreId LIMIT 2"
+    replies = [
+        reply(tool_use("t1", "list_tables")),
+        reply(tool_use("t2", "final_answer", sql=sql, answer="Rock and Jazz.")),
+    ]
+    assert _run_cli_with(monkeypatch, replies, "--json", "first", "two", "genres") == 0
+
+    captured = capsys.readouterr()
+    assert json.loads(captured.out) == {
+        "question": "first two genres",
+        "ok": True,
+        "answer": "Rock and Jazz.",
+        "sql": sql,
+        "columns": ["Name", "GenreId"],
+        "rows": [["Rock", 1], ["Jazz", 2]],
+        "truncated": False,
+        "model_calls": 2,
+        "tool_calls": 2,
+        "input_tokens": 200,
+        "output_tokens": 40,
+    }
+    # the tool-call log stays on stderr, so stdout is JSON and nothing else
+    assert "list_tables" in captured.err
+
+
+def test_cli_json_without_a_query_result(db, monkeypatch, capsys):
+    assert _run_cli_with(monkeypatch, [reply(stop="refusal")], "--json", "--quiet", "x") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["ok"] is False and out["sql"] is None and out["rows"] is None
+
+
+def test_cli_without_json_prints_the_plain_table(db, monkeypatch, capsys):
+    replies = [reply(tool_use("t1", "final_answer", sql="SELECT COUNT(*) AS n FROM Genre", answer="25 genres."))]
+    assert _run_cli_with(monkeypatch, replies, "how many genres") == 0
+    out = capsys.readouterr().out
+    assert "25 genres." in out and "SQL:" in out and "(1 rows)" in out

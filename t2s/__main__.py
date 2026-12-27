@@ -2,11 +2,13 @@
 
     python -m t2s "Which genre has the most tracks?"
     python -m t2s            # interactive mode
+    python -m t2s --json "Which genre has the most tracks?"   # machine-readable
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -41,6 +43,28 @@ def _print_result(res: AgentResult) -> None:
     )
 
 
+def _result_as_dict(res: AgentResult) -> dict:
+    """The answer, SQL and result table as plain data for --json."""
+    return {
+        "question": res.question,
+        "ok": res.ok,
+        "answer": res.answer,
+        "sql": res.sql,
+        "columns": res.result.columns if res.result else None,
+        "rows": [list(row) for row in res.result.rows] if res.result else None,
+        "truncated": res.result.truncated if res.result else None,
+        "model_calls": res.turns,
+        "tool_calls": len(res.steps),
+        "input_tokens": res.input_tokens,
+        "output_tokens": res.output_tokens,
+    }
+
+
+def _print_json(res: AgentResult) -> None:
+    # default=str covers values JSON has no type for (dates, decimals, bytes).
+    print(json.dumps(_result_as_dict(res), indent=2, ensure_ascii=False, default=str))
+
+
 def _positive_int(value: str) -> int:
     try:
         number = int(value)
@@ -70,15 +94,21 @@ def main(argv: list[str] | None = None) -> int:
         help=f"Most rows a query may return (default: {DEFAULT_MAX_ROWS}).",
     )
     p.add_argument("--quiet", action="store_true", help="Don't print the agent's tool calls.")
+    p.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the answer, SQL and result rows as JSON on stdout (tool calls still go to stderr).",
+    )
     args = p.parse_args(argv)
 
     db = open_database(args.db, schema=args.schema)
     agent = TextToSQLAgent(db, model=args.model, effort=args.effort, max_rows=args.max_rows)
     on_step = None if args.quiet else _print_step
+    show = _print_json if args.json else _print_result
 
     def ask(q: str) -> None:
         try:
-            _print_result(agent.ask(q, on_step=on_step))
+            show(agent.ask(q, on_step=on_step))
         except anthropic.AuthenticationError:
             sys.exit("Authentication failed: check ANTHROPIC_API_KEY (see README).")
         except TypeError as e:
@@ -92,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
         ask(" ".join(args.question))
         return 0
 
-    print(f"Connected to {db.label}. Ask a question (Ctrl-D to quit).")
+    print(f"Connected to {db.label}. Ask a question (Ctrl-D to quit).", file=sys.stderr if args.json else sys.stdout)
     while True:
         try:
             q = input("\n? ").strip()

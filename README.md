@@ -69,6 +69,7 @@ python -m t2s                                # interactive mode
 python -m t2s --db path/to/your.db "..."     # any SQLite database
 python -m t2s --effort low "..."             # cheaper/faster
 python -m t2s --max-rows 50 "..."            # cap the rows a query returns (default 200)
+python -m t2s --json "..." > answer.json     # answer, SQL and rows as JSON, for scripts
 ```
 
 **Your own PostgreSQL / MySQL database**
