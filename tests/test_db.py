@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from t2s.db import UnsafeQueryError, check_read_only, format_result
+from t2s.db import QueryResult, UnsafeQueryError, check_read_only, format_result
 
 
 @pytest.mark.parametrize("sql", [
@@ -83,6 +83,47 @@ def test_row_cap(db):
     res = db.run_query("SELECT TrackId FROM Track", max_rows=10)
     assert len(res.rows) == 10 and res.truncated
     assert "10+ rows" in format_result(res)
+
+
+def _result(n, truncated=False):
+    return QueryResult(["id", "name"], [(i, f"row{i}") for i in range(n)], truncated, 1.0)
+
+
+def test_format_result_shows_only_the_first_rows():
+    lines = format_result(_result(8), max_display=3).splitlines()
+    assert lines == [
+        "id | name",
+        "0 | row0",
+        "1 | row1",
+        "2 | row2",
+        "(8 rows, showing first 3)",
+    ]
+
+
+def test_format_result_default_display_limit_is_50():
+    lines = format_result(_result(60)).splitlines()
+    assert len(lines) == 1 + 50 + 1  # header, rows, footer
+    assert lines[-2] == "49 | row49"
+    assert lines[-1] == "(60 rows, showing first 50)"
+
+
+@pytest.mark.parametrize("n", [0, 1, 3])
+def test_format_result_no_note_when_everything_fits(n):
+    lines = format_result(_result(n), max_display=3).splitlines()
+    assert len(lines) == 1 + n + 1
+    assert lines[-1] == f"({n} rows)"
+
+
+def test_format_result_capped_and_cut_for_display():
+    # the row cap dropped rows in the database layer, and the display cuts again
+    out = format_result(_result(8, truncated=True), max_display=3)
+    assert out.splitlines()[-1] == "(8+ rows, showing first 3)"
+    assert "row3" not in out
+
+
+def test_format_result_prints_null_for_none():
+    res = QueryResult(["a", "b"], [(None, 0), ("", None)], False, 1.0)
+    assert format_result(res).splitlines()[1:3] == ["NULL | 0", " | NULL"]
 
 
 def test_timeout(db):
