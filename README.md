@@ -140,12 +140,12 @@ Shows the agent's steps live, the answer, the SQL and the result table.
 
 ## Evaluation
 
-[`evals/questions.json`](evals/questions.json) has 21 questions (easy / medium / hard), each with a reference SQL query. The eval measures **execution accuracy**: does the agent's query return the same data as the reference query? Comparing SQL text would be wrong, because many different queries are equivalent.
+[`evals/questions.json`](evals/questions.json) has 22 questions (easy / medium / hard), each with a reference SQL query. The eval measures **execution accuracy**: does the agent's query return the same data as the reference query? Comparing SQL text would be wrong, because many different queries are equivalent.
 
 The comparison ([`t2s/compare.py`](t2s/compare.py)) ignores row order, rounds floats, and allows extra columns (e.g. the agent returns `genre, track_count` when only `genre` was asked for).
 
 ```bash
-python evals/run_eval.py              # all 21 questions (real API calls)
+python evals/run_eval.py              # all 22 questions (real API calls)
 python evals/run_eval.py --limit 5
 python evals/run_eval.py --effort low # compare settings
 python evals/run_eval.py --output run.json   # choose the results file
