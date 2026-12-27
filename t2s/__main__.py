@@ -101,7 +101,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = p.parse_args(argv)
 
-    db = open_database(args.db, schema=args.schema)
+    try:
+        db = open_database(args.db, schema=args.schema)
+    except FileNotFoundError as e:
+        hint = " Run `python scripts/download_chinook.py` to get the sample database." if args.db == str(DEFAULT_DB) else ""
+        sys.exit(f"{e}.{hint}")
     agent = TextToSQLAgent(db, model=args.model, effort=args.effort, max_rows=args.max_rows)
     on_step = None if args.quiet else _print_step
     show = _print_json if args.json else _print_result

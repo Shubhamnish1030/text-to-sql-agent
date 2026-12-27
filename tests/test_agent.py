@@ -177,3 +177,19 @@ def test_cli_without_json_prints_the_plain_table(db, monkeypatch, capsys):
     assert _run_cli_with(monkeypatch, replies, "how many genres") == 0
     out = capsys.readouterr().out
     assert "25 genres." in out and "SQL:" in out and "(1 rows)" in out
+
+
+def test_cli_missing_database_file_exits_with_a_message(tmp_path):
+    missing = tmp_path / "nope.db"
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--db", str(missing), "a question"])
+    message = str(exit_info.value.code)
+    assert message == f"Database not found: {missing.resolve()}."
+
+
+def test_cli_missing_sample_database_says_how_to_get_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(cli, "DEFAULT_DB", tmp_path / "chinook.db")
+    monkeypatch.delenv("T2S_DB", raising=False)
+    with pytest.raises(SystemExit) as exit_info:
+        main(["a question"])
+    assert "scripts/download_chinook.py" in str(exit_info.value.code)
