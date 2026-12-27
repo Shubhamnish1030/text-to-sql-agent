@@ -169,6 +169,27 @@ T2S_TEST_PG_URL=postgresql+psycopg://rw:rw@localhost:5433/chinook \
 T2S_TEST_MYSQL_URL=mysql+pymysql://rw:rw@localhost:3306/Chinook pytest
 ```
 
+## Troubleshooting
+
+**`No API key found: export ANTHROPIC_API_KEY=...`**
+The key is not set in this terminal. Run `export ANTHROPIC_API_KEY=sk-ant-...` and try again; it has to be set again in every new terminal unless you add it to your shell profile. `Authentication failed` means a key is set but the API rejected it, so check it for a typo or a revoked key.
+
+**`Database not found: .../data/chinook.db`**
+The sample database is not in the repository. Run `python scripts/download_chinook.py` once to download it. If the path in the message is not the sample database, check `--db` and the `T2S_DB` environment variable, which takes the place of the default when it is set.
+
+**`Only SELECT (or WITH ... SELECT) queries are allowed.`**
+The agent is read-only on purpose, so a question that asks it to change data ("delete the old invoices") cannot work. In the step log the refused query shows up as a line starting with `x`:
+
+```
+  x run_query: DELETE FROM Invoice WHERE InvoiceDate < '2022-01-01'
+    Error: Only SELECT (or WITH ... SELECT) queries are allowed.
+```
+
+The model sees the same error and usually answers with a `SELECT` that shows the rows instead. `Keyword '...' is not allowed.` is the same guard catching a write or a risky function inside a `SELECT`, and `Only one statement is allowed per query.` means the query had a second statement after a `;`.
+
+**The result stops at 200 rows**
+That is the row cap, and a count like `200+ rows` means there were more. Raise it with `--max-rows`, or ask a narrower question.
+
 ## Project layout
 
 ```
