@@ -148,6 +148,7 @@ The comparison ([`t2s/compare.py`](t2s/compare.py)) ignores row order, rounds fl
 ```bash
 python evals/run_eval.py              # all 23 questions (real API calls)
 python evals/run_eval.py --limit 5
+python evals/run_eval.py --level hard # only one level: easy, medium or hard
 python evals/run_eval.py --effort low # compare settings
 python evals/run_eval.py --output run.json   # choose the results file
 ```

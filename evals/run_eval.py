@@ -3,6 +3,7 @@
     python evals/run_eval.py                 # all questions
     python evals/run_eval.py --limit 5       # first 5
     python evals/run_eval.py --ids q07 q15   # specific questions
+    python evals/run_eval.py --level hard    # only the hard questions
     python evals/run_eval.py --output out.json   # choose where the results go
 
 Each run makes real API calls (roughly 4-8 model calls per question).
@@ -33,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--effort", default="medium")
     p.add_argument("--limit", type=int)
     p.add_argument("--ids", nargs="*")
+    p.add_argument("--level", choices=["easy", "medium", "hard"], help="Only run questions of this level.")
     p.add_argument("--output", metavar="FILE", help="Save the results to FILE instead of evals/results/.")
     args = p.parse_args(argv)
 
@@ -44,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
             # A mistyped id would otherwise be skipped without a word.
             p.error(f"unknown question id: {', '.join(unknown)}")
         questions = [q for q in questions if q["id"] in args.ids]
+    if args.level:
+        questions = [q for q in questions if q["level"] == args.level]
     if args.limit:
         questions = questions[: args.limit]
     if not questions:

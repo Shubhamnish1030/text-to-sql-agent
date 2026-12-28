@@ -63,3 +63,32 @@ def test_an_empty_question_file_exits_with_a_message(db, tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exit_info:
         run(tmp_path, monkeypatch, questions_list=[])
     assert "No questions to run" in str(exit_info.value.code)
+
+
+THREE_LEVELS = [
+    {"id": "q01", "level": "easy", "question": "How many genres?", "gold_sql": GOLD},
+    {"id": "q02", "level": "hard", "question": "Count the genres.", "gold_sql": GOLD},
+    {"id": "q03", "level": "medium", "question": "Number of genres?", "gold_sql": GOLD},
+    {"id": "q04", "level": "hard", "question": "Genre count?", "gold_sql": GOLD},
+]
+
+
+def test_level_runs_only_the_questions_of_that_level(db, tmp_path, monkeypatch):
+    out = tmp_path / "run.json"
+    assert run(tmp_path, monkeypatch, "--level", "hard", "--output", str(out), questions_list=THREE_LEVELS) == 0
+    assert [r["id"] for r in json.loads(out.read_text())["results"]] == ["q02", "q04"]
+
+
+def test_level_and_limit_work_together(db, tmp_path, monkeypatch):
+    # the limit counts questions of the chosen level, not questions in the file
+    out = tmp_path / "run.json"
+    args = ["--level", "hard", "--limit", "1", "--output", str(out)]
+    assert run(tmp_path, monkeypatch, *args, questions_list=THREE_LEVELS) == 0
+    assert [r["id"] for r in json.loads(out.read_text())["results"]] == ["q02"]
+
+
+def test_an_unknown_level_is_rejected(tmp_path, monkeypatch, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        run(tmp_path, monkeypatch, "--level", "extreme")
+    assert exit_info.value.code == 2
+    assert "--level" in capsys.readouterr().err
