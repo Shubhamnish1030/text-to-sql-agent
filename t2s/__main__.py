@@ -4,6 +4,7 @@
     python -m t2s            # interactive mode
     python -m t2s --json "Which genre has the most tracks?"   # machine-readable
     python -m t2s --tables   # list the tables, without calling the model
+    python -m t2s --describe Track   # one table's columns and keys, also without the model
 """
 
 from __future__ import annotations
@@ -100,6 +101,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="List the tables and views in the database and exit (no API key needed).",
     )
+    p.add_argument(
+        "--describe",
+        metavar="TABLE",
+        help="Show one table's columns, keys and row count and exit (no API key needed).",
+    )
     p.add_argument("--quiet", action="store_true", help="Don't print the agent's tool calls.")
     p.add_argument(
         "--json",
@@ -126,6 +132,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.tables:
         # Only the database is read here, the model is never called.
         print("\n".join(db.list_tables()))
+        return 0
+    if args.describe:
+        try:
+            print(db.describe_table(args.describe))
+        except ValueError as e:  # unknown table: the message lists the real ones
+            sys.exit(str(e))
         return 0
 
     agent = TextToSQLAgent(db, model=args.model, effort=args.effort, max_rows=args.max_rows)

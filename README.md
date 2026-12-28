@@ -71,6 +71,7 @@ python -m t2s --effort low "..."             # cheaper/faster
 python -m t2s --max-rows 50 "..."            # cap the rows a query returns (default 200)
 python -m t2s --json "..." > answer.json     # answer, SQL and rows as JSON, for scripts
 python -m t2s --tables                       # list the tables; no API key needed
+python -m t2s --describe Album               # one table's columns and keys; no API key needed
 ```
 
 **Your own PostgreSQL / MySQL database**

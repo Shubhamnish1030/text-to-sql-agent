@@ -273,3 +273,24 @@ def test_cli_tables_lists_the_tables_without_calling_the_model(db, monkeypatch, 
         "Album", "Artist", "Customer", "Employee", "Genre", "Invoice",
         "InvoiceLine", "MediaType", "Playlist", "PlaylistTrack", "Track",
     ]
+
+
+def test_cli_describe_shows_one_table_without_calling_the_model(db, monkeypatch, capsys):
+    def must_not_run(*args, **kw):
+        raise AssertionError("the agent was created")
+
+    monkeypatch.setattr(cli, "TextToSQLAgent", must_not_run)
+    assert main(["--db", str(DB_PATH), "--describe", "genre"]) == 0  # the name is case-insensitive
+    assert capsys.readouterr().out.splitlines() == [
+        "Table Genre (25 rows)",
+        "Columns:",
+        "  - GenreId INTEGER PRIMARY KEY NOT NULL",
+        "  - Name NVARCHAR(120)",
+    ]
+
+
+def test_cli_describe_an_unknown_table_lists_the_real_ones(db):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--db", str(DB_PATH), "--describe", "Songs"])
+    message = str(exit_info.value.code)
+    assert message.startswith("Unknown table 'Songs'. Available: Album, Artist,")
