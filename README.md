@@ -69,6 +69,7 @@ python -m t2s                                # interactive mode
 python -m t2s --db path/to/your.db "..."     # any SQLite database
 python -m t2s --effort low "..."             # cheaper/faster
 python -m t2s --max-rows 50 "..."            # cap the rows a query returns (default 200)
+python -m t2s --timeout 30 "..."             # let a slow query run for up to 30 seconds (default 5)
 python -m t2s --json "..." > answer.json     # answer, SQL and rows as JSON, for scripts
 python -m t2s --tables                       # list the tables; no API key needed
 python -m t2s --describe Album               # one table's columns and keys; no API key needed

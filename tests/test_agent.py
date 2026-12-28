@@ -219,7 +219,7 @@ def test_cli_bad_database_url_exits_with_a_message(url, expected):
 
 
 def test_cli_missing_database_driver_says_which_urls_work(monkeypatch):
-    def no_driver(target, schema=None):
+    def no_driver(target, **kw):
         raise ModuleNotFoundError("No module named 'MySQLdb'")
 
     monkeypatch.setattr(cli, "open_database", no_driver)
@@ -294,3 +294,25 @@ def test_cli_describe_an_unknown_table_lists_the_real_ones(db):
         main(["--db", str(DB_PATH), "--describe", "Songs"])
     message = str(exit_info.value.code)
     assert message.startswith("Unknown table 'Songs'. Available: Album, Artist,")
+
+
+SLOW_SQL = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT COUNT(*) FROM c"
+
+
+def test_cli_timeout_stops_a_slow_query(db, monkeypatch, capsys):
+    replies = [
+        reply(tool_use("t1", "run_query", sql=SLOW_SQL)),  # never finishes on its own
+        reply(tool_use("t2", "final_answer", sql="SELECT 1 AS one", answer="gave up")),
+    ]
+    assert _run_cli_with(monkeypatch, replies, "--timeout", "0.2", "count forever") == 0
+    captured = capsys.readouterr()
+    assert "Error: Query exceeded 0.2s timeout." in captured.err
+    assert "gave up" in captured.out
+
+
+@pytest.mark.parametrize("value", ["0", "-1", "soon", "nan", "inf"])
+def test_cli_rejects_a_bad_timeout(value, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--timeout", value, "a question"])
+    assert exit_info.value.code == 2
+    assert "--timeout" in capsys.readouterr().err

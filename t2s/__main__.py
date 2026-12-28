@@ -19,7 +19,7 @@ import anthropic
 from sqlalchemy.exc import ArgumentError
 
 from .agent import DEFAULT_MODEL, AgentResult, Step, TextToSQLAgent
-from .db import DEFAULT_MAX_ROWS, format_result
+from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, format_result
 from .sqldb import open_database
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "chinook.db"
@@ -78,6 +78,17 @@ def _positive_int(value: str) -> int:
     return number
 
 
+def _positive_seconds(value: str) -> float:
+    try:
+        seconds = float(value)
+    except ValueError:
+        seconds = 0.0
+    # "not (seconds > 0)" also turns away nan; inf would mean no timeout at all
+    if not (seconds > 0) or seconds == float("inf"):
+        raise argparse.ArgumentTypeError(f"must be a number of seconds greater than 0, got {value!r}")
+    return seconds
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="t2s", description="Ask questions about a SQLite, PostgreSQL or MySQL database.")
     p.add_argument("question", nargs="*", help="Question to ask (omit for interactive mode).")
@@ -95,6 +106,13 @@ def main(argv: list[str] | None = None) -> int:
         type=_positive_int,
         default=DEFAULT_MAX_ROWS,
         help=f"Most rows a query may return (default: {DEFAULT_MAX_ROWS}).",
+    )
+    p.add_argument(
+        "--timeout",
+        type=_positive_seconds,
+        default=DEFAULT_TIMEOUT_S,
+        metavar="SECONDS",
+        help=f"Stop a query that runs longer than this (default: {DEFAULT_TIMEOUT_S:g}).",
     )
     p.add_argument(
         "--tables",
@@ -115,7 +133,7 @@ def main(argv: list[str] | None = None) -> int:
     args = p.parse_args(argv)
 
     try:
-        db = open_database(args.db, schema=args.schema)
+        db = open_database(args.db, timeout_s=args.timeout, schema=args.schema)
     except FileNotFoundError as e:
         hint = " Run `python scripts/download_chinook.py` to get the sample database." if args.db == str(DEFAULT_DB) else ""
         sys.exit(f"{e}.{hint}")
