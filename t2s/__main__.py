@@ -3,6 +3,7 @@
     python -m t2s "Which genre has the most tracks?"
     python -m t2s            # interactive mode
     python -m t2s --json "Which genre has the most tracks?"   # machine-readable
+    python -m t2s --tables   # list the tables, without calling the model
 """
 
 from __future__ import annotations
@@ -94,6 +95,11 @@ def main(argv: list[str] | None = None) -> int:
         default=DEFAULT_MAX_ROWS,
         help=f"Most rows a query may return (default: {DEFAULT_MAX_ROWS}).",
     )
+    p.add_argument(
+        "--tables",
+        action="store_true",
+        help="List the tables and views in the database and exit (no API key needed).",
+    )
     p.add_argument("--quiet", action="store_true", help="Don't print the agent's tool calls.")
     p.add_argument(
         "--json",
@@ -116,6 +122,12 @@ def main(argv: list[str] | None = None) -> int:
             f"Cannot open the database: {e}. Name an installed driver in the URL, "
             "like postgresql+psycopg://... or mysql+pymysql://..."
         )
+
+    if args.tables:
+        # Only the database is read here, the model is never called.
+        print("\n".join(db.list_tables()))
+        return 0
+
     agent = TextToSQLAgent(db, model=args.model, effort=args.effort, max_rows=args.max_rows)
     on_step = None if args.quiet else _print_step
     show = _print_json if args.json else _print_result

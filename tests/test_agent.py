@@ -261,3 +261,15 @@ def test_cli_interactive_mode_keeps_going_after_an_api_error(db, monkeypatch, ca
     monkeypatch.setattr(builtins, "input", fake_input)
     assert main(["--db", str(DB_PATH)]) == 0
     assert capsys.readouterr().err.count("API error") == 2
+
+
+def test_cli_tables_lists_the_tables_without_calling_the_model(db, monkeypatch, capsys):
+    def must_not_run(*args, **kw):
+        raise AssertionError("the agent was created")
+
+    monkeypatch.setattr(cli, "TextToSQLAgent", must_not_run)
+    assert main(["--db", str(DB_PATH), "--tables"]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "Album", "Artist", "Customer", "Employee", "Genre", "Invoice",
+        "InvoiceLine", "MediaType", "Playlist", "PlaylistTrack", "Track",
+    ]
