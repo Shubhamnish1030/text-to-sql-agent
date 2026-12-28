@@ -38,6 +38,11 @@ def main(argv: list[str] | None = None) -> int:
 
     questions = json.loads(Path(args.questions).read_text())
     if args.ids:
+        known = {q["id"] for q in questions}
+        unknown = [i for i in args.ids if i not in known]
+        if unknown:
+            # A mistyped id would otherwise be skipped without a word.
+            p.error(f"unknown question id: {', '.join(unknown)}")
         questions = [q for q in questions if q["id"] in args.ids]
     if args.limit:
         questions = questions[: args.limit]
