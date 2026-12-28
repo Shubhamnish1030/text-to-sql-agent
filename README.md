@@ -143,6 +143,42 @@ streamlit run app.py
 
 Shows the agent's steps live, the answer, the SQL and the result table.
 
+## Use it from Python
+
+The CLI, the web UI and the Slack bot are thin layers over two objects, which you can use in your own code:
+
+```python
+from t2s import TextToSQLAgent, open_database
+
+db = open_database("data/chinook.db")     # or a postgresql+psycopg://... / mysql+pymysql://... URL
+agent = TextToSQLAgent(db, effort="low")  # reads ANTHROPIC_API_KEY from the environment
+
+res = agent.ask("Which genre has the most tracks?")
+print(res.answer)           # the plain-language answer
+print(res.sql)              # the query it used
+print(res.result.columns)   # column names
+print(res.result.rows)      # a list of tuples
+print(res.ok, res.turns, len(res.steps))   # did it finish, model calls, tool calls
+db.close()
+```
+
+`res.ok` is `False` when the model refused, stopped with no answer text (or with its text cut off), or used up its turns without calling `final_answer`. Pass `on_step=` to `ask` to see each tool call as it happens (`step.summary()` gives the one-line text the CLI prints).
+
+The database object works on its own, with no API key. This is the same read-only access the agent's tools use:
+
+```python
+>>> from t2s import open_database
+>>> db = open_database("data/chinook.db")
+>>> db.list_tables()[:4]
+['Album', 'Artist', 'Customer', 'Employee']
+>>> db.run_query("SELECT Name FROM Genre ORDER BY Name LIMIT 3").rows
+[('Alternative',), ('Alternative & Punk',), ('Blues',)]
+>>> db.run_query("DELETE FROM Genre")
+Traceback (most recent call last):
+  ...
+t2s.db.UnsafeQueryError: Only SELECT (or WITH ... SELECT) queries are allowed.
+```
+
 ## Evaluation
 
 [`evals/questions.json`](evals/questions.json) has 25 questions (easy / medium / hard), each with a reference SQL query. The eval measures **execution accuracy**: does the agent's query return the same data as the reference query? Comparing SQL text would be wrong, because many different queries are equivalent.
