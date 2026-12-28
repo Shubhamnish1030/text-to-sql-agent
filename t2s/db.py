@@ -38,12 +38,64 @@ class UnsafeQueryError(ValueError):
     """Raised when a query is not a single read-only statement."""
 
 
+def _closing_quote(sql: str, start: int) -> int:
+    """Index of the quote that closes the one at ``start``, or -1 if it never closes.
+
+    A doubled quote ('' or "") is an escaped quote, so the text goes on after it.
+    """
+    quote = sql[start]
+    i = start + 1
+    while i < len(sql):
+        if sql[i] == quote:
+            if sql[i + 1 : i + 2] == quote:
+                i += 2  # escaped quote, still inside
+                continue
+            return i
+        i += 1
+    return -1
+
+
 def _strip_comments_and_literals(sql: str) -> str:
-    sql = re.sub(r"--[^\n]*", " ", sql)
-    sql = re.sub(r"/\*.*?\*/", " ", sql, flags=re.DOTALL)
-    # Blank out string literals so keywords or ';' inside them don't trip the checks.
-    sql = re.sub(r"'(?:[^']|'')*'", "''", sql)
-    return sql
+    """Remove comments and blank out string literals, so the checks only see real SQL.
+
+    The text is read once from left to right, because what a character means
+    depends on where it is: ``--`` inside a string is not a comment, and a quote
+    inside a comment does not start a string. Anything that never closes (a
+    string, a quoted name or a /* comment) is kept as it is, so the checks
+    still see what comes after it.
+    """
+    out = []
+    i = 0
+    while i < len(sql):
+        if sql.startswith("--", i):
+            end = sql.find("\n", i)
+            if end == -1:
+                end = len(sql)
+            out.append(" ")
+            i = end
+        elif sql.startswith("/*", i):
+            end = sql.find("*/", i + 2)
+            if end == -1:
+                out.append(sql[i:])
+                break
+            out.append(" ")
+            i = end + 2
+        elif sql[i] in ("'", '"'):
+            end = _closing_quote(sql, i)
+            if end == -1:
+                out.append(sql[i:])
+                break
+            if sql[i] == "'":
+                # Blank out the string so keywords or ';' inside it don't trip the checks.
+                out.append("''")
+            else:
+                # A double-quoted name is kept, so a keyword inside it is still refused.
+                out.append(sql[i : end + 1])
+            i = end + 1
+        else:
+            out.append(sql[i])
+            i += 1
+    return "".join(out)
 
 
 def check_read_only(sql: str) -> str:

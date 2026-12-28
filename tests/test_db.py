@@ -19,6 +19,8 @@ from t2s.db import QueryResult, UnsafeQueryError, check_read_only, format_result
     "/* monthly report */ SELECT 1",
     "SELECT ';' AS s",
     "SELECT 'it''s; DROP TABLE Track' AS s",       # '' is an escaped quote, the string goes on
+    "SELECT '--' AS dashes, Name FROM Genre",      # '--' in a string does not start a comment
+    "SELECT 1 -- it's a comment\n",                # a quote in a comment does not start a string
     # WITH queries that only read
     "WITH a AS (SELECT 1 AS x), b AS (SELECT x FROM a) SELECT * FROM b",
     "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 3) SELECT x FROM n",
@@ -48,6 +50,11 @@ def test_allows_read_only(sql):
     # two statements in one string
     "SELECT 1; SELECT 2",
     "SELECT 'it''s'; DROP TABLE Track",            # the string ends before the ';'
+    # a comment marker inside a string is not a comment, so the ';' after it counts
+    "SELECT '--'; DELETE FROM Track",
+    "SELECT '/*'; DELETE FROM Track; SELECT '*/'",
+    # a single quote inside a double-quoted name does not start a string
+    "SELECT \"'\"; DELETE FROM Track; SELECT \"'\"",
     # Postgres / MySQL: writes, locks and file access hidden inside a SELECT
     "SELECT * INTO new_table FROM Track",
     "SELECT * FROM Track INTO OUTFILE '/tmp/x.csv'",
