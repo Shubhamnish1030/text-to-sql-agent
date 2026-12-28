@@ -167,7 +167,8 @@ class ServerDatabase:
 
 def _is_timeout(e: Exception) -> bool:
     msg = str(e).lower()
-    code = getattr(e, "args", [None])[0]
+    # Driver errors usually carry (code, message) in args, but args can be empty.
+    code = e.args[0] if e.args else None
     return (
         type(e).__name__ == "QueryCanceled"                  # psycopg: statement_timeout
         or "statement timeout" in msg
