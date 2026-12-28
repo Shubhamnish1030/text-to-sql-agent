@@ -57,3 +57,9 @@ def test_an_unknown_id_is_an_error(db, tmp_path, monkeypatch, capsys):
     assert exit_info.value.code == 2
     assert "unknown question id: q99" in capsys.readouterr().err
     assert not (tmp_path / "run.json").exists()  # nothing was run
+
+
+def test_an_empty_question_file_exits_with_a_message(db, tmp_path, monkeypatch):
+    with pytest.raises(SystemExit) as exit_info:
+        run(tmp_path, monkeypatch, questions_list=[])
+    assert "No questions to run" in str(exit_info.value.code)

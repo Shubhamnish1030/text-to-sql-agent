@@ -46,6 +46,9 @@ def main(argv: list[str] | None = None) -> int:
         questions = [q for q in questions if q["id"] in args.ids]
     if args.limit:
         questions = questions[: args.limit]
+    if not questions:
+        # Without this the accuracy line below would divide by zero.
+        sys.exit("No questions to run: check the question file and the filters.")
 
     db = Database(args.db)
     agent = TextToSQLAgent(db, model=args.model, effort=args.effort)
