@@ -2,6 +2,8 @@
 
 import pytest
 
+from conftest import DB_PATH
+from t2s import Database, ServerDatabase, open_database
 from t2s.sqldb import _is_timeout
 
 
@@ -31,3 +33,32 @@ def test_other_errors_are_not_timeouts(error):
 def test_an_error_without_arguments_is_not_a_timeout():
     # Exception() has empty args; this used to raise IndexError and hide the real error
     assert not _is_timeout(Exception())
+
+
+def test_a_file_path_opens_the_sqlite_backend(db):
+    database = open_database(str(DB_PATH), timeout_s=2)
+    try:
+        assert isinstance(database, Database)
+        assert database.timeout_s == 2 and database.label == "chinook.db"
+    finally:
+        database.close()
+
+
+@pytest.mark.parametrize("url, dialect, label", [
+    ("postgresql+psycopg://reader:secret@db.example.com:5432/shop", "postgresql", "shop (PostgreSQL at db.example.com)"),
+    ("mysql+pymysql://reader:secret@db.example.com/shop", "mysql", "shop (MySQL at db.example.com)"),
+])
+def test_a_url_opens_the_server_backend(url, dialect, label):
+    database = open_database(url, timeout_s=2, schema="sales")  # building the handle does not connect
+    try:
+        assert isinstance(database, ServerDatabase)
+        assert database.dialect == dialect and database.timeout_s == 2 and database.schema == "sales"
+        assert database.label == label
+        assert "secret" not in database.label  # the label is shown to users, so no password in it
+    finally:
+        database.close()
+
+
+def test_a_url_for_another_database_is_rejected():
+    with pytest.raises(ValueError, match="Unsupported database 'oracle'. Use postgresql or mysql."):
+        open_database("oracle://reader:secret@db.example.com/shop")
