@@ -22,5 +22,6 @@
   {"id": "q21", "level": "medium", "question": "Which employees report directly to Andrew Adams? Give their first and last names.", "gold_sql": "SELECT e.FirstName, e.LastName FROM Employee e JOIN Employee m ON m.EmployeeId = e.ReportsTo WHERE m.FirstName = 'Andrew' AND m.LastName = 'Adams'"},
   {"id": "q22", "level": "medium", "question": "What was the total revenue from invoices issued in the first quarter of 2023 (January to March)? Round to 2 decimals.", "gold_sql": "SELECT ROUND(SUM(Total), 2) FROM Invoice WHERE InvoiceDate >= '2023-01-01' AND InvoiceDate < '2023-04-01'"},
   {"id": "q23", "level": "medium", "question": "Which billing countries have more than 30 invoices? Show the country and its number of invoices.", "gold_sql": "SELECT BillingCountry, COUNT(*) FROM Invoice GROUP BY BillingCountry HAVING COUNT(*) > 30"},
-  {"id": "q24", "level": "medium", "question": "How many tracks are longer than the average track length?", "gold_sql": "SELECT COUNT(*) FROM Track WHERE Milliseconds > (SELECT AVG(Milliseconds) FROM Track)"}
+  {"id": "q24", "level": "medium", "question": "How many tracks are longer than the average track length?", "gold_sql": "SELECT COUNT(*) FROM Track WHERE Milliseconds > (SELECT AVG(Milliseconds) FROM Track)"},
+  {"id": "q25", "level": "hard", "question": "How many albums have more than 20 tracks?", "gold_sql": "SELECT COUNT(*) FROM (SELECT AlbumId FROM Track GROUP BY AlbumId HAVING COUNT(*) > 20) AS big_albums"}
 ]
