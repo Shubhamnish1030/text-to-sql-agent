@@ -22,6 +22,12 @@ def _norm(v):
 
 
 def results_match(gold: list[tuple], pred: list[tuple]) -> bool:
+    """True if the predicted rows hold the same data as the reference (gold) rows.
+
+    Row order is ignored, floats are rounded to 2 decimals and text is stripped
+    of surrounding spaces. The prediction may have extra columns, and its
+    columns may be in a different order.
+    """
     if len(gold) != len(pred):
         return False
     if not gold:

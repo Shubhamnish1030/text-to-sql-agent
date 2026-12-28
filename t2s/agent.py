@@ -37,6 +37,7 @@ Query rules:
 
 
 def system_prompt(dialect_label: str = "SQLite") -> str:
+    """The system prompt, with the SQL dialect name (e.g. "PostgreSQL") filled in."""
     return SYSTEM_PROMPT_TEMPLATE.format(dialect=dialect_label)
 
 
@@ -45,6 +46,8 @@ SYSTEM_PROMPT = system_prompt()
 
 @dataclass
 class Step:
+    """One tool call the model made: its name, arguments and what came back."""
+
     tool: str
     args: dict[str, Any]
     output: str
@@ -56,6 +59,13 @@ class Step:
 
 @dataclass
 class AgentResult:
+    """Everything ``TextToSQLAgent.ask`` returns for one question.
+
+    ``sql`` and ``result`` are None when no query ran successfully. ``turns``
+    counts model calls and ``steps`` holds every tool call, failed ones included.
+    ``ok`` is False when the agent did not finish with a proper answer.
+    """
+
     question: str
     answer: str
     sql: str | None = None
@@ -68,6 +78,13 @@ class AgentResult:
 
 
 class TextToSQLAgent:
+    """Answers questions about one database by letting the model call the tools in ``tools.py``.
+
+    ``max_turns`` limits the model calls per question and ``max_rows`` limits
+    the rows a query may return. Pass ``client`` to use your own Anthropic
+    client (the tests pass a fake one).
+    """
+
     def __init__(
         self,
         db,  # Database (SQLite) or ServerDatabase (Postgres/MySQL)
@@ -100,6 +117,12 @@ class TextToSQLAgent:
         )
 
     def ask(self, question: str, on_step: Callable[[Step], None] | None = None) -> AgentResult:
+        """Run the agent loop for one question and return the answer, SQL and result.
+
+        ``on_step`` is called after every tool call, which is how the CLI and
+        the web UI show progress. Each call to ``ask`` starts a new
+        conversation: nothing is remembered from earlier questions.
+        """
         out = AgentResult(question=question, answer="")
         messages: list[dict[str, Any]] = [{"role": "user", "content": question}]
         last_ok: tuple[str, QueryResult] | None = None  # fallback if final_answer never comes

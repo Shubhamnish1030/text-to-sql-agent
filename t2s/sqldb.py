@@ -68,6 +68,7 @@ class ServerDatabase:
         return sa.inspect(self.engine)
 
     def list_tables(self) -> list[str]:
+        """Names of all tables and views, sorted. The list is read once and then reused."""
         if self._tables is None:
             insp = self._inspector()
             names = insp.get_table_names(schema=self.schema) + insp.get_view_names(schema=self.schema)
@@ -104,6 +105,7 @@ class ServerDatabase:
             return None
 
     def describe_table(self, table: str) -> str:
+        """Columns, types, keys, foreign keys and an estimated row count for one table."""
         table = self._require_table(table)
         insp = self._inspector()
         cols = insp.get_columns(table, schema=self.schema)
@@ -131,6 +133,7 @@ class ServerDatabase:
         return "\n".join(lines)
 
     def sample_rows(self, table: str, limit: int = 3) -> QueryResult:
+        """The first few rows of a table. ``limit`` is kept between 1 and 10."""
         table = self._require_table(table)
         limit = max(1, min(int(limit), 10))
         return self.run_query(f"SELECT * FROM {self._quote(table)} LIMIT {limit}")
@@ -138,6 +141,11 @@ class ServerDatabase:
     # --- query execution ----------------------------------------------------
 
     def run_query(self, sql: str, max_rows: int = DEFAULT_MAX_ROWS) -> QueryResult:
+        """Run one read-only query and return at most ``max_rows`` rows.
+
+        Raises UnsafeQueryError if the SQL is not a single SELECT/WITH statement
+        and TimeoutError if the server stops it for running too long.
+        """
         sql = check_read_only(sql)
         # Raw DB-API cursor with no parameters: drivers don't treat '%' or ':x'
         # in the SQL as placeholders, so LIKE 'a%' works as written.

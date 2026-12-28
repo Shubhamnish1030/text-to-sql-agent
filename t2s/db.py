@@ -117,6 +117,8 @@ def check_read_only(sql: str) -> str:
 
 @dataclass
 class QueryResult:
+    """The rows a query returned. ``truncated`` is True when the row cap cut some off."""
+
     columns: list[str]
     rows: list[tuple]
     truncated: bool
@@ -150,6 +152,7 @@ class Database:
     # --- schema exploration -------------------------------------------------
 
     def list_tables(self) -> list[str]:
+        """Names of all tables and views, sorted. SQLite's own sqlite_* tables are left out."""
         rows = self.conn.execute(
             "SELECT name FROM sqlite_master WHERE type IN ('table', 'view') "
             "AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -186,6 +189,7 @@ class Database:
         return "\n".join(lines)
 
     def sample_rows(self, table: str, limit: int = 3) -> QueryResult:
+        """The first few rows of a table. ``limit`` is kept between 1 and 10."""
         table = self._require_table(table)
         limit = max(1, min(int(limit), 10))
         q = '"' + table.replace('"', '""') + '"'
@@ -194,6 +198,12 @@ class Database:
     # --- query execution ----------------------------------------------------
 
     def run_query(self, sql: str, max_rows: int = DEFAULT_MAX_ROWS) -> QueryResult:
+        """Run one read-only query and return at most ``max_rows`` rows.
+
+        Raises UnsafeQueryError if the SQL is not a single SELECT/WITH statement
+        and TimeoutError if it runs longer than ``timeout_s``. When there were
+        more rows than ``max_rows``, the result has ``truncated`` set to True.
+        """
         sql = check_read_only(sql)
         deadline = time.monotonic() + self.timeout_s
         # Called every N VM instructions; a non-zero return aborts the query.
