@@ -85,6 +85,15 @@ class ToolError(Exception):
     """An expected failure the model should see and recover from."""
 
 
+def _check_arguments(name: str, args: dict[str, Any]) -> None:
+    """Raise ToolError if a required argument of a known tool is missing."""
+    for tool in TOOLS:
+        if tool["name"] == name:
+            missing = [key for key in tool["input_schema"]["required"] if key not in args]
+            if missing:
+                raise ToolError(f"Tool '{name}' is missing a required argument: {', '.join(missing)}")
+
+
 def execute_tool(
     db: Database, name: str, args: dict[str, Any], max_rows: int = DEFAULT_MAX_ROWS
 ) -> tuple[str, QueryResult | None]:
@@ -92,15 +101,17 @@ def execute_tool(
 
     max_rows caps how many rows a query returns.
 
-    Raises ToolError for problems the model can fix (bad SQL, unknown table).
+    Raises ToolError for problems the model can fix (bad SQL, unknown table,
+    a missing argument).
     """
+    _check_arguments(name, args)
     try:
         if name == "list_tables":
             return "\n".join(db.list_tables()), None
         if name == "describe_table":
             return db.describe_table(args["table"]), None
         if name == "sample_rows":
-            result = db.sample_rows(args["table"], args.get("limit", 3))
+            result = db.sample_rows(args["table"], args["limit"])
             return format_result(result), result
         if name in ("run_query", "final_answer"):
             result = db.run_query(args["sql"], max_rows=max_rows)

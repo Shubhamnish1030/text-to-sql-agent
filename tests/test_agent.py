@@ -79,6 +79,17 @@ def test_invalid_final_answer_is_retried(db):
     assert res.ok and res.sql == "SELECT COUNT(*) FROM Artist" and res.turns == 2
 
 
+def test_final_answer_without_an_answer_is_retried(db):
+    # the SQL is fine but the answer text is missing: the model is told, the loop goes on
+    client = FakeClient([
+        reply(tool_use("t1", "final_answer", sql="SELECT COUNT(*) FROM Artist")),
+        reply(tool_use("t2", "final_answer", sql="SELECT COUNT(*) FROM Artist", answer="275 artists")),
+    ])
+    res = TextToSQLAgent(db, client=client).ask("How many artists?")
+    assert res.ok and res.answer == "275 artists" and res.turns == 2
+    assert res.steps[0].is_error and "missing a required argument: answer" in res.steps[0].output
+
+
 def test_plain_text_end_falls_back_to_last_query(db):
     client = FakeClient([
         reply(tool_use("t1", "run_query", sql="SELECT COUNT(*) FROM Customer")),
