@@ -204,3 +204,24 @@ def test_cli_missing_sample_database_says_how_to_get_it(tmp_path, monkeypatch):
     with pytest.raises(SystemExit) as exit_info:
         main(["a question"])
     assert "scripts/download_chinook.py" in str(exit_info.value.code)
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("oracle://u:p@localhost/shop", "Cannot open the database: Unsupported database 'oracle'. Use postgresql or mysql."),
+    ("://nothing", "Cannot open the database: Could not parse SQLAlchemy URL from given URL string"),
+])
+def test_cli_bad_database_url_exits_with_a_message(url, expected):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--db", url, "a question"])
+    assert str(exit_info.value.code) == expected
+
+
+def test_cli_missing_database_driver_says_which_urls_work(monkeypatch):
+    def no_driver(target, schema=None):
+        raise ModuleNotFoundError("No module named 'MySQLdb'")
+
+    monkeypatch.setattr(cli, "open_database", no_driver)
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--db", "mysql://u:p@localhost/shop", "a question"])
+    message = str(exit_info.value.code)
+    assert "No module named 'MySQLdb'" in message and "mysql+pymysql://" in message

@@ -14,6 +14,7 @@ import sys
 from pathlib import Path
 
 import anthropic
+from sqlalchemy.exc import ArgumentError
 
 from .agent import DEFAULT_MODEL, AgentResult, Step, TextToSQLAgent
 from .db import DEFAULT_MAX_ROWS, format_result
@@ -106,6 +107,15 @@ def main(argv: list[str] | None = None) -> int:
     except FileNotFoundError as e:
         hint = " Run `python scripts/download_chinook.py` to get the sample database." if args.db == str(DEFAULT_DB) else ""
         sys.exit(f"{e}.{hint}")
+    except (ValueError, ArgumentError) as e:
+        # an unsupported database type, or a URL SQLAlchemy cannot read
+        sys.exit(f"Cannot open the database: {e}")
+    except ImportError as e:
+        # e.g. mysql://... asks for a driver that requirements.txt does not install
+        sys.exit(
+            f"Cannot open the database: {e}. Name an installed driver in the URL, "
+            "like postgresql+psycopg://... or mysql+pymysql://..."
+        )
     agent = TextToSQLAgent(db, model=args.model, effort=args.effort, max_rows=args.max_rows)
     on_step = None if args.quiet else _print_step
     show = _print_json if args.json else _print_result

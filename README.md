@@ -178,6 +178,9 @@ The key is not set in this terminal. Run `export ANTHROPIC_API_KEY=sk-ant-...` a
 **`Database not found: .../data/chinook.db`**
 The sample database is not in the repository. Run `python scripts/download_chinook.py` once to download it. If the path in the message is not the sample database, check `--db` and the `T2S_DB` environment variable, which takes the place of the default when it is set.
 
+**`Cannot open the database: ...`**
+The value of `--db` (or `T2S_DB`) has `://` in it, so it was read as a database URL, but it could not be used. `Unsupported database 'oracle'` means the URL is for a database other than PostgreSQL, MySQL or MariaDB. `No module named 'MySQLdb'` means the URL does not name a driver that is installed: write `mysql+pymysql://...` or `postgresql+psycopg://...`, as in the examples above.
+
 **`Only SELECT (or WITH ... SELECT) queries are allowed.`**
 The agent is read-only on purpose, so a question that asks it to change data ("delete the old invoices") cannot work. In the step log the refused query shows up as a line starting with `x`:
 
