@@ -1,8 +1,10 @@
 """Agent-loop tests with a scripted fake client -- no API key or network needed."""
 
+import builtins
 import json
 from types import SimpleNamespace as NS
 
+import anthropic
 import pytest
 
 import t2s.__main__ as cli
@@ -225,3 +227,37 @@ def test_cli_missing_database_driver_says_which_urls_work(monkeypatch):
         main(["--db", "mysql://u:p@localhost/shop", "a question"])
     message = str(exit_info.value.code)
     assert "No module named 'MySQLdb'" in message and "mysql+pymysql://" in message
+
+
+class DownClient:
+    """A client whose every call fails the way a lost network connection does."""
+
+    def __init__(self):
+        self.beta = NS(messages=NS(create=self._create))
+
+    def _create(self, **kw):
+        # request=None: the error only stores the request, and the CLI never reads it
+        raise anthropic.APIConnectionError(request=None)
+
+
+def test_cli_exits_with_1_when_the_api_call_fails(db, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "TextToSQLAgent", lambda db, **kw: TextToSQLAgent(db, client=DownClient(), **kw))
+    assert main(["--db", str(DB_PATH), "how many genres"]) == 1
+    captured = capsys.readouterr()
+    assert "API error: Connection error." in captured.err
+    assert captured.out == ""
+
+
+def test_cli_interactive_mode_keeps_going_after_an_api_error(db, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "TextToSQLAgent", lambda db, **kw: TextToSQLAgent(db, client=DownClient(), **kw))
+    typed = iter(["first question", "second question"])
+
+    def fake_input(prompt):
+        try:
+            return next(typed)
+        except StopIteration:
+            raise EOFError  # what Ctrl-D does
+
+    monkeypatch.setattr(builtins, "input", fake_input)
+    assert main(["--db", str(DB_PATH)]) == 0
+    assert capsys.readouterr().err.count("API error") == 2

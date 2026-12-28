@@ -120,9 +120,11 @@ def main(argv: list[str] | None = None) -> int:
     on_step = None if args.quiet else _print_step
     show = _print_json if args.json else _print_result
 
-    def ask(q: str) -> None:
+    def ask(q: str) -> bool:
+        """Answer one question and print it. Returns False if the API call failed."""
         try:
             show(agent.ask(q, on_step=on_step))
+            return True
         except anthropic.AuthenticationError:
             sys.exit("Authentication failed: check ANTHROPIC_API_KEY (see README).")
         except TypeError as e:
@@ -131,10 +133,11 @@ def main(argv: list[str] | None = None) -> int:
             sys.exit("No API key found: export ANTHROPIC_API_KEY=... (see README).")
         except anthropic.APIError as e:
             print(f"API error: {e}", file=sys.stderr)
+            return False
 
     if args.question:
-        ask(" ".join(args.question))
-        return 0
+        # A script that runs one question can tell from the exit status that it got no answer.
+        return 0 if ask(" ".join(args.question)) else 1
 
     print(f"Connected to {db.label}. Ask a question (Ctrl-D to quit).", file=sys.stderr if args.json else sys.stdout)
     while True:
