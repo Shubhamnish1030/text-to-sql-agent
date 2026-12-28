@@ -153,7 +153,7 @@ class ServerDatabase:
                 cur.close()
         except Exception as e:
             if _is_timeout(e):
-                raise TimeoutError(f"Query exceeded {self.timeout_s:.0f}s timeout.") from e
+                raise TimeoutError(f"Query exceeded {self.timeout_s:g}s timeout.") from e
             raise
         finally:
             try:

@@ -204,7 +204,7 @@ class Database:
             rows = cur.fetchmany(max_rows + 1)
         except sqlite3.OperationalError as e:
             if "interrupted" in str(e):
-                raise TimeoutError(f"Query exceeded {self.timeout_s:.0f}s timeout.") from e
+                raise TimeoutError(f"Query exceeded {self.timeout_s:g}s timeout.") from e
             raise
         finally:
             self.conn.set_progress_handler(None, 0)

@@ -137,7 +137,8 @@ def test_timeout(db):
     db.timeout_s = 0.2
     slow = ("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) "
             "SELECT COUNT(*) FROM c")
-    with pytest.raises(TimeoutError):
+    # the message gives the real limit, not "0s"
+    with pytest.raises(TimeoutError, match=r"Query exceeded 0\.2s timeout\."):
         db.run_query(slow)
     # connection still usable afterwards
     assert db.run_query("SELECT 1").rows == [(1,)]
