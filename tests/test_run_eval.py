@@ -26,10 +26,10 @@ class FakeAgent:
 ONE_QUESTION = [{"id": "q01", "level": "easy", "question": "How many genres?", "gold_sql": GOLD}]
 
 
-def run(tmp_path, monkeypatch, *extra, questions_list=ONE_QUESTION):
+def run(tmp_path, monkeypatch, *extra, questions_list=ONE_QUESTION, agent=FakeAgent):
     questions = tmp_path / "questions.json"
     questions.write_text(json.dumps(questions_list))
-    monkeypatch.setattr(run_eval, "TextToSQLAgent", FakeAgent)
+    monkeypatch.setattr(run_eval, "TextToSQLAgent", agent)
     return run_eval.main(["--db", str(DB_PATH), "--questions", str(questions), *extra])
 
 
@@ -92,3 +92,26 @@ def test_an_unknown_level_is_rejected(tmp_path, monkeypatch, capsys):
         run(tmp_path, monkeypatch, "--level", "extreme")
     assert exit_info.value.code == 2
     assert "--level" in capsys.readouterr().err
+
+
+class WrongAgent(FakeAgent):
+    def ask(self, question):
+        return NS(sql="SELECT COUNT(*) FROM Artist", answer="275", steps=[], input_tokens=10, output_tokens=5)
+
+
+def test_a_failed_question_prints_both_queries(db, tmp_path, monkeypatch, capsys):
+    out = tmp_path / "run.json"
+    assert run(tmp_path, monkeypatch, "--output", str(out), agent=WrongAgent) == 1
+
+    printed = capsys.readouterr().out
+    assert "FAIL  q01 [easy] How many genres?" in printed
+    assert "predicted: SELECT COUNT(*) FROM Artist" in printed
+    assert f"reference: {GOLD}" in printed
+    assert "Execution accuracy: 0/1 = 0%" in printed
+
+
+def test_a_passed_question_prints_no_queries(db, tmp_path, monkeypatch, capsys):
+    assert run(tmp_path, monkeypatch, "--output", str(tmp_path / "run.json")) == 0
+    printed = capsys.readouterr().out
+    assert "PASS  q01" in printed
+    assert "predicted:" not in printed and "reference:" not in printed

@@ -77,6 +77,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{'PASS' if ok else 'FAIL'}  {q['id']} [{q['level']}] {q['question']}")
         if not ok:
             print(f"      predicted: {res.sql if res else err}")
+            print(f"      reference: {q['gold_sql']}")
         records.append({
             "id": q["id"],
             "level": q["level"],
