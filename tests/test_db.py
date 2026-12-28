@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from t2s.db import QueryResult, UnsafeQueryError, check_read_only, format_result
+from t2s.db import Database, QueryResult, UnsafeQueryError, check_read_only, format_result
 
 
 @pytest.mark.parametrize("sql", [
@@ -141,3 +141,18 @@ def test_timeout(db):
         db.run_query(slow)
     # connection still usable afterwards
     assert db.run_query("SELECT 1").rows == [(1,)]
+
+
+@pytest.mark.parametrize("name", ["my #1 data.db", "50%25 off.db", "what?.db"])
+def test_opens_a_file_whose_name_has_uri_characters(tmp_path, name):
+    path = tmp_path / name
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE notes (id INTEGER)")
+    conn.commit()
+    conn.close()
+
+    database = Database(path)
+    try:
+        assert database.list_tables() == ["notes"]
+    finally:
+        database.close()

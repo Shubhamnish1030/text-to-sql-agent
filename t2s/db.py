@@ -135,7 +135,9 @@ class Database:
             raise FileNotFoundError(f"Database not found: {path}")
         self.path = path
         self.timeout_s = timeout_s
-        self.conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False)
+        # as_uri() escapes characters like '#', '?' and '%', which would otherwise
+        # cut the file name short or be read as part of the URI options.
+        self.conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, check_same_thread=False)
         self.conn.execute("PRAGMA query_only = ON")
 
     @property
