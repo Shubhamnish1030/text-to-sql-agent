@@ -35,6 +35,18 @@ def download_postgres() -> int:
     return 0
 
 
+def count_tables(path: Path) -> int:
+    """Number of tables in a SQLite file, or 0 if the file is not a SQLite database."""
+    conn = sqlite3.connect(path)
+    try:
+        return conn.execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
+    except sqlite3.DatabaseError:
+        # e.g. an HTML error page was downloaded instead of the database
+        return 0
+    finally:
+        conn.close()
+
+
 def main() -> int:
     if "--postgres" in sys.argv[1:]:
         return download_postgres()
@@ -45,7 +57,7 @@ def main() -> int:
     print(f"Downloading {URL}")
     tmp = DEST.with_suffix(".part")
     urllib.request.urlretrieve(URL, tmp)
-    tables = sqlite3.connect(tmp).execute("SELECT count(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
+    tables = count_tables(tmp)
     if tables < 10:
         tmp.unlink()
         print("Downloaded file does not look like Chinook.", file=sys.stderr)
