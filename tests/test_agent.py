@@ -102,6 +102,44 @@ def test_plain_text_end_falls_back_to_last_query(db):
     assert res.sql == "SELECT COUNT(*) FROM Customer"
 
 
+def test_stopping_with_no_text_and_no_query_is_not_ok(db):
+    res = TextToSQLAgent(db, client=FakeClient([reply(stop="end_turn")])).ask("x")
+    assert res.answer == "No answer produced." and not res.ok
+    assert res.sql is None and res.result is None and res.turns == 1
+
+
+def test_text_cut_off_by_the_token_limit_is_not_ok(db):
+    # the text is kept, but an answer that was cut short is not reported as a success
+    client = FakeClient([reply(text("The top genre is"), stop="max_tokens")])
+    res = TextToSQLAgent(db, client=client).ask("top genre?")
+    assert res.answer == "The top genre is" and not res.ok
+
+
+def test_turn_limit_keeps_the_last_query_that_worked(db):
+    client = FakeClient([
+        reply(tool_use("t1", "run_query", sql="SELECT COUNT(*) FROM Genre")),
+        reply(tool_use("t2", "run_query", sql="SELECT COUNT(*) FROM Nope")),  # fails, so it is not kept
+    ])
+    res = TextToSQLAgent(db, client=client, max_turns=2).ask("How many genres?")
+    assert not res.ok and res.answer == "Stopped after 2 turns without a final answer."
+    assert res.sql == "SELECT COUNT(*) FROM Genre" and res.result.rows == [(25,)]
+    assert [step.is_error for step in res.steps] == [False, True]
+
+
+def test_calls_after_final_answer_in_the_same_turn_still_run(db):
+    # every tool call of a turn is run and recorded, then the loop ends without another model call
+    client = FakeClient([
+        reply(
+            tool_use("t1", "final_answer", sql="SELECT COUNT(*) FROM Genre", answer="25 genres"),
+            tool_use("t2", "list_tables"),
+        ),
+    ])
+    res = TextToSQLAgent(db, client=client).ask("How many genres?")
+    assert res.ok and res.answer == "25 genres" and res.turns == 1
+    assert [step.tool for step in res.steps] == ["final_answer", "list_tables"]
+    assert res.result.rows == [(25,)]
+
+
 def test_refusal_and_turn_limit(db):
     res = TextToSQLAgent(db, client=FakeClient([reply(stop="refusal")])).ask("x")
     assert not res.ok and "declined" in res.answer
