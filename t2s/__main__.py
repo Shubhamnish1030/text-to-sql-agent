@@ -18,7 +18,7 @@ from pathlib import Path
 import anthropic
 from sqlalchemy.exc import ArgumentError
 
-from .agent import DEFAULT_MODEL, AgentResult, Step, TextToSQLAgent
+from .agent import DEFAULT_MAX_TURNS, DEFAULT_MODEL, AgentResult, Step, TextToSQLAgent
 from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, format_result
 from .sqldb import open_database
 
@@ -108,6 +108,12 @@ def main(argv: list[str] | None = None) -> int:
         help=f"Most rows a query may return (default: {DEFAULT_MAX_ROWS}).",
     )
     p.add_argument(
+        "--max-turns",
+        type=_positive_int,
+        default=DEFAULT_MAX_TURNS,
+        help=f"Most model calls the agent may make for one question (default: {DEFAULT_MAX_TURNS}).",
+    )
+    p.add_argument(
         "--timeout",
         type=_positive_seconds,
         default=DEFAULT_TIMEOUT_S,
@@ -158,7 +164,9 @@ def main(argv: list[str] | None = None) -> int:
             sys.exit(str(e))
         return 0
 
-    agent = TextToSQLAgent(db, model=args.model, effort=args.effort, max_rows=args.max_rows)
+    agent = TextToSQLAgent(
+        db, model=args.model, effort=args.effort, max_turns=args.max_turns, max_rows=args.max_rows
+    )
     on_step = None if args.quiet else _print_step
     show = _print_json if args.json else _print_result
 

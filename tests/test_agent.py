@@ -316,3 +316,20 @@ def test_cli_rejects_a_bad_timeout(value, capsys):
         main(["--timeout", value, "a question"])
     assert exit_info.value.code == 2
     assert "--timeout" in capsys.readouterr().err
+
+
+def test_cli_max_turns_limits_the_model_calls(db, monkeypatch, capsys):
+    # the model keeps exploring and never answers
+    replies = [reply(tool_use(f"t{i}", "list_tables")) for i in range(5)]
+    assert _run_cli_with(monkeypatch, replies, "--max-turns", "2", "--json", "--quiet", "x") == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["model_calls"] == 2 and out["ok"] is False
+    assert out["answer"] == "Stopped after 2 turns without a final answer."
+
+
+@pytest.mark.parametrize("value", ["0", "-2", "many"])
+def test_cli_rejects_a_bad_max_turns(value, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--max-turns", value, "a question"])
+    assert exit_info.value.code == 2
+    assert "--max-turns" in capsys.readouterr().err

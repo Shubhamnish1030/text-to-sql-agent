@@ -16,6 +16,7 @@ from .db import DEFAULT_MAX_ROWS, QueryResult
 from .tools import TOOLS, ToolError, describe_call, execute_tool
 
 DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MAX_TURNS = 15  # model calls allowed for one question
 # If a safety classifier declines a request, the API retries it on a fallback
 # model server-side instead of returning a refusal.
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -73,7 +74,7 @@ class TextToSQLAgent:
         client: anthropic.Anthropic | None = None,
         model: str = DEFAULT_MODEL,
         effort: str = "medium",
-        max_turns: int = 15,
+        max_turns: int = DEFAULT_MAX_TURNS,
         max_rows: int = DEFAULT_MAX_ROWS,
     ):
         self.db = db
