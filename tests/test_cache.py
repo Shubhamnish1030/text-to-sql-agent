@@ -107,3 +107,60 @@ def test_it_wraps_the_real_sqlite_backend(db):
     with pytest.raises(UnsafeQueryError):
         cached.run_query("DELETE FROM Genre")  # the safety check still applies
     assert "GenreId" in cached.describe_table("Genre")
+
+
+class FakeClock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+def test_a_result_is_reused_only_while_it_is_fresh(inner):
+    clock = FakeClock()
+    cached = CachedDatabase(inner, max_age_s=30, clock=clock)
+    cached.run_query("SELECT 1")
+    clock.now += 29
+    cached.run_query("SELECT 1")
+    assert len(inner.ran) == 1
+    clock.now += 1  # 30 seconds after it was fetched
+    cached.run_query("SELECT 1")
+    assert len(inner.ran) == 2 and (cached.hits, cached.misses) == (1, 2)
+
+
+def test_using_a_result_does_not_make_it_younger(inner):
+    clock = FakeClock()
+    cached = CachedDatabase(inner, max_age_s=30, clock=clock)
+    cached.run_query("SELECT 1")
+    for _ in range(3):
+        clock.now += 10
+        cached.run_query("SELECT 1")
+    # asked every 10 seconds, but the data is from second 0, so at second 30 it is fetched again
+    assert len(inner.ran) == 2
+
+
+def test_a_rerun_result_is_fresh_again(inner):
+    clock = FakeClock()
+    cached = CachedDatabase(inner, max_age_s=30, clock=clock)
+    cached.run_query("SELECT 1")
+    clock.now += 40
+    assert cached.run_query("SELECT 1").rows == [(2,)]  # the stand-in returns how many queries have run
+    clock.now += 20
+    assert cached.run_query("SELECT 1").rows == [(2,)]
+    assert len(inner.ran) == 2
+
+
+def test_without_a_maximum_age_results_never_go_stale(inner):
+    clock = FakeClock()
+    cached = CachedDatabase(inner, max_age_s=None, clock=clock)
+    cached.run_query("SELECT 1")
+    clock.now += 10_000_000
+    cached.run_query("SELECT 1")
+    assert len(inner.ran) == 1
+
+
+@pytest.mark.parametrize("age", [0, -5])
+def test_max_age_must_be_positive(inner, age):
+    with pytest.raises(ValueError, match="max_age_s must be greater than 0, or None"):
+        CachedDatabase(inner, max_age_s=age)
