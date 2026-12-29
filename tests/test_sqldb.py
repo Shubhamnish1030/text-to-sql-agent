@@ -62,3 +62,21 @@ def test_a_url_opens_the_server_backend(url, dialect, label):
 def test_a_url_for_another_database_is_rejected():
     with pytest.raises(ValueError, match="Unsupported database 'oracle'. Use postgresql or mysql."):
         open_database("oracle://reader:secret@db.example.com/shop")
+
+
+def test_the_server_backend_checks_queries_for_its_own_dialect(monkeypatch):
+    seen = []
+
+    def fake_check(sql, dialect="sqlite"):
+        seen.append(dialect)
+        raise ValueError("stop before connecting")
+
+    monkeypatch.setattr("t2s.sqldb.check_read_only", fake_check)
+    for url in ("mysql+pymysql://u:p@db.example.com/shop", "postgresql+psycopg://u:p@db.example.com/shop"):
+        database = open_database(url)
+        try:
+            with pytest.raises(ValueError, match="stop before connecting"):
+                database.run_query("SELECT 1")
+        finally:
+            database.close()
+    assert seen == ["mysql", "postgresql"]

@@ -146,7 +146,7 @@ class ServerDatabase:
         Raises UnsafeQueryError if the SQL is not a single SELECT/WITH statement
         and TimeoutError if the server stops it for running too long.
         """
-        sql = check_read_only(sql)
+        sql = check_read_only(sql, self.dialect)
         # Raw DB-API cursor with no parameters: drivers don't treat '%' or ':x'
         # in the SQL as placeholders, so LIKE 'a%' works as written.
         conn = self.engine.raw_connection()

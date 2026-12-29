@@ -78,6 +78,23 @@ def test_blocks_unsafe(sql):
         check_read_only(sql)
 
 
+def test_sqlite_bracket_names_cannot_hide_a_second_statement():
+    # [name] quotes a name in SQLite, so the ' inside it does not start a string
+    with pytest.raises(UnsafeQueryError, match="Only one statement"):
+        check_read_only("SELECT [']; DELETE FROM Track; SELECT [']")
+    with pytest.raises(UnsafeQueryError, match="Keyword 'DELETE'"):
+        check_read_only("SELECT [delete] FROM t")
+    assert check_read_only("SELECT [it's] FROM t WHERE note = 'a;b'")
+    assert check_read_only("SELECT [Name] FROM [Genre]")
+
+
+def test_brackets_are_not_quotes_outside_sqlite():
+    # In PostgreSQL [ ] index an array, so the string inside them is still a string
+    assert check_read_only("SELECT (ARRAY['a;b', 'c'])[1]", "postgresql")
+    with pytest.raises(UnsafeQueryError, match="Only one statement"):
+        check_read_only("SELECT (ARRAY['a'])[1]; DELETE FROM Track", "postgresql")
+
+
 def test_connection_is_read_only_even_if_guard_bypassed(db):
     with pytest.raises(sqlite3.OperationalError):
         db.conn.execute("DELETE FROM Genre")

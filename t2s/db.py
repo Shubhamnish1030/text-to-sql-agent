@@ -55,7 +55,7 @@ def _closing_quote(sql: str, start: int) -> int:
     return -1
 
 
-def _strip_comments_and_literals(sql: str) -> str:
+def _strip_comments_and_literals(sql: str, dialect: str = "sqlite") -> str:
     """Remove comments and blank out string literals, so the checks only see real SQL.
 
     The text is read once from left to right, because what a character means
@@ -63,6 +63,9 @@ def _strip_comments_and_literals(sql: str) -> str:
     inside a comment does not start a string. Anything that never closes (a
     string, a quoted name or a /* comment) is kept as it is, so the checks
     still see what comes after it.
+
+    ``dialect`` matters because the databases do not agree on what quotes a
+    name: ``[name]`` does in SQLite only.
     """
     out = []
     i = 0
@@ -92,18 +95,30 @@ def _strip_comments_and_literals(sql: str) -> str:
                 # A name in double quotes or backticks is kept, so a keyword inside it is still refused.
                 out.append(sql[i : end + 1])
             i = end + 1
+        elif sql[i] == "[" and dialect == "sqlite":
+            # [name] is a quoted name in SQLite. It has no escape: the first ] ends it.
+            end = sql.find("]", i + 1)
+            if end == -1:
+                out.append(sql[i:])
+                break
+            out.append(sql[i : end + 1])
+            i = end + 1
         else:
             out.append(sql[i])
             i += 1
     return "".join(out)
 
 
-def check_read_only(sql: str) -> str:
-    """Return the cleaned SQL if it is a single SELECT/WITH statement, else raise."""
+def check_read_only(sql: str, dialect: str = "sqlite") -> str:
+    """Return the cleaned SQL if it is a single SELECT/WITH statement, else raise.
+
+    ``dialect`` is the database the query will run on ("sqlite", "postgresql",
+    "mysql" or "mariadb"), because they read quotes and comments differently.
+    """
     if not sql or not sql.strip():
         raise UnsafeQueryError("Empty query.")
     cleaned = sql.strip().rstrip(";").strip()
-    scan = _strip_comments_and_literals(cleaned)
+    scan = _strip_comments_and_literals(cleaned, dialect)
     if ";" in scan:
         raise UnsafeQueryError("Only one statement is allowed per query.")
     if not re.match(r"^\s*(select|with)\b", scan, re.IGNORECASE):
