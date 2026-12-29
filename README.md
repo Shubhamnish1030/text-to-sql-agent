@@ -49,6 +49,16 @@ Model-written SQL is untrusted input, so independent layers guard it ([`t2s/db.p
 
 String literals and comments are stripped before validation, so `WHERE name = 'drop; it'` isn't a false positive.
 
+The stripping follows the rules of the database the query runs on, because a validator that reads a quote or a comment differently from the server can be made to miss what the server runs:
+
+| Database | What the validator takes into account |
+|---|---|
+| SQLite | `[name]` and `` `name` `` quote a name, so a `'` inside one does not open a string. |
+| MySQL / MariaDB | `#` starts a comment, and `--` only does when a space follows. `\'` is an escaped quote or the end of the string depending on the server's SQL mode, so the query must pass both ways. `/*! ... */` (run as SQL) and `/*+ ... */` hints (can lift the timeout) are refused. |
+| PostgreSQL | Block comments nest. Dollar-quoted strings (`$$...$$`) and a backslash right before a quote (`E'\''`) are refused, with a message that tells the model to write the string with `''` instead. |
+
+These rules come from the databases' documentation and are covered by offline tests of the validator ([`tests/test_db.py`](tests/test_db.py)). The MySQL and PostgreSQL rules have not been run against live servers.
+
 ## Quick start
 
 ```bash

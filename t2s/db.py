@@ -4,7 +4,8 @@ Three layers of defence keep the agent from changing data:
 1. The SQLite file is opened with ``mode=ro`` and ``PRAGMA query_only`` -- the
    engine itself refuses writes.
 2. ``check_read_only`` rejects anything that is not a single SELECT/WITH
-   statement before it reaches the engine.
+   statement before it reaches the engine. It reads quotes and comments the
+   way the query's own database does (SQLite, MySQL or PostgreSQL).
 3. Every query gets a row cap and a wall-clock timeout so a bad query cannot
    hang the app or flood the model's context.
 """
