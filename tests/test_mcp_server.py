@@ -159,7 +159,7 @@ def test_tools_list_offers_the_four_database_tools(server):
     assert [t["name"] for t in tools] == ["list_tables", "describe_table", "sample_rows", "run_query"]
     for tool in tools:
         # no Claude-API-only keys like "strict"
-        assert set(tool) <= {"name", "description", "inputSchema", "outputSchema"}
+        assert set(tool) <= {"name", "description", "inputSchema", "outputSchema", "annotations"}
         assert tool["inputSchema"]["type"] == "object"
     assert send(server, "tools/list", {"cursor": "ignored"})["result"] == {"tools": tools}
 
@@ -445,3 +445,13 @@ def test_the_server_works_as_a_real_subprocess(db):
     assert replies[2]["result"]["structuredContent"]["rows"] == [[275]]
     assert replies[3]["result"]["isError"] is True
     assert "serving chinook.db" in done.stderr
+
+
+def test_every_tool_is_marked_read_only(server):
+    tools = send(server, "tools/list")["result"]["tools"]
+    for tool in tools:
+        notes = tool["annotations"]
+        assert notes["readOnlyHint"] is True and notes["idempotentHint"] is True
+        assert notes["openWorldHint"] is False
+        assert notes["title"] and notes["title"] != tool["name"]
+    assert len({t["annotations"]["title"] for t in tools}) == len(tools)

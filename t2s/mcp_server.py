@@ -43,6 +43,17 @@ SERVER_VERSION = "0.1.0"
 MCP_TOOL_NAMES = ("list_tables", "describe_table", "sample_rows", "run_query")
 
 
+# Shown by clients in their tool lists and permission prompts.
+TOOL_TITLES = {
+    "list_tables": "List tables",
+    "describe_table": "Describe a table",
+    "sample_rows": "Show sample rows",
+    "run_query": "Run a read-only SQL query",
+}
+# Hints for the client: no tool changes anything, calling one twice does no
+# harm, and none of them reaches beyond the one database.
+TOOL_ANNOTATIONS = {"readOnlyHint": True, "idempotentHint": True, "openWorldHint": False}
+
 DEFAULT_SAMPLE_ROWS = 3
 
 # The tools that return rows also return them as data (structuredContent), so a
@@ -73,7 +84,12 @@ def mcp_tools() -> list[dict[str, Any]]:
         if name == "sample_rows":
             schema["required"] = ["table"]
             schema["properties"]["limit"]["description"] += f" Default {DEFAULT_SAMPLE_ROWS}."
-        tool = {"name": name, "description": by_name[name]["description"], "inputSchema": schema}
+        tool = {
+            "name": name,
+            "description": by_name[name]["description"],
+            "inputSchema": schema,
+            "annotations": {"title": TOOL_TITLES[name], **TOOL_ANNOTATIONS},
+        }
         if name in ("sample_rows", "run_query"):
             tool["outputSchema"] = ROWS_SCHEMA
         tools.append(tool)
