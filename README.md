@@ -211,6 +211,7 @@ A client starts the program itself and talks to it over stdin/stdout. For client
 | `describe_table` | Columns, types, keys, foreign keys and row count of one table. |
 | `sample_rows` | A few example rows (`limit` 1-10, default 3). |
 | `run_query` | One read-only `SELECT`, as a text table and as structured rows. |
+| `explain_query` | The query plan of a `SELECT`, without running it. Only offered over MCP. |
 
 Every query goes through the same validator, read-only connection, timeout and row cap as the agent's own queries (see [Safety](#safety)). A refused or failing query comes back as a tool result with `isError` set, so the client's model can read the message and fix its SQL. `final_answer` is not offered, because it only exists to end the agent's own loop.
 

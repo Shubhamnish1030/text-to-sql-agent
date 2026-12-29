@@ -21,7 +21,7 @@ import os
 import sys
 from typing import Any, Callable, TextIO
 
-from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S
+from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, UnsafeQueryError
 from .retrieval import suggest_tables
 from .tools import TOOLS, ToolError, execute_tool
 
@@ -41,7 +41,7 @@ SERVER_VERSION = "0.1.0"
 
 # final_answer is how the agent loop ends a conversation. An MCP client has its
 # own model writing the answer, so only the database tools are offered.
-MCP_TOOL_NAMES = ("list_tables", "find_tables", "describe_table", "sample_rows", "run_query")
+MCP_TOOL_NAMES = ("list_tables", "find_tables", "describe_table", "sample_rows", "run_query", "explain_query")
 
 # Offered over MCP only. The agent can be given the same suggestion up front (hint_tables).
 FIND_TABLES_TOOL = {
@@ -60,9 +60,29 @@ FIND_TABLES_TOOL = {
 }
 
 
+# Also MCP only: a way to look at a query's cost before paying it.
+EXPLAIN_QUERY_TOOL = {
+    "name": "explain_query",
+    "description": (
+        "Show how the database would run a SELECT query (its query plan) without running it. "
+        "Use it to check whether a query reads whole tables before running it on a large database."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {"sql": {"type": "string", "description": "A single SELECT or WITH ... SELECT statement."}},
+        "required": ["sql"],
+        "additionalProperties": False,
+    },
+}
+
+
 def _definitions() -> dict[str, dict[str, Any]]:
     """Every tool this server knows, by name, in the Claude API's shape."""
-    return {**{tool["name"]: tool for tool in TOOLS}, "find_tables": FIND_TABLES_TOOL}
+    return {
+        **{tool["name"]: tool for tool in TOOLS},
+        "find_tables": FIND_TABLES_TOOL,
+        "explain_query": EXPLAIN_QUERY_TOOL,
+    }
 
 
 # Shown by clients in their tool lists and permission prompts.
@@ -72,6 +92,7 @@ TOOL_TITLES = {
     "describe_table": "Describe a table",
     "sample_rows": "Show sample rows",
     "run_query": "Run a read-only SQL query",
+    "explain_query": "Show a query's plan",
 }
 # Hints for the client: no tool changes anything, calling one twice does no
 # harm, and none of them reaches beyond the one database.
@@ -95,7 +116,7 @@ ROWS_SCHEMA = {
 def mcp_tools() -> list[dict[str, Any]]:
     """The database tools in the shape MCP's tools/list wants.
 
-    They are the agent's own definitions from ``tools.py`` (plus find_tables). The Claude API
+    They are the agent's own definitions from ``tools.py`` (plus find_tables and explain_query). The Claude API
     calls the schema ``input_schema``; MCP calls it ``inputSchema`` and has no
     ``strict`` flag. One thing differs: strict schemas cannot have optional
     arguments, MCP schemas can, so ``limit`` of sample_rows is optional here.
@@ -293,6 +314,8 @@ class McpServer:
             return {"content": [{"type": "text", "text": f"Error: {problem}"}], "isError": True}
         if name == "find_tables":
             return self._find_tables(arguments)
+        if name == "explain_query":
+            return self._explain_query(arguments)
         if name == "sample_rows":
             arguments = {"limit": DEFAULT_SAMPLE_ROWS, **arguments}
         try:
@@ -321,6 +344,18 @@ class McpServer:
             if joins:
                 text += f"\nTables needed to join them: {', '.join(joins)}"
         return {"content": [{"type": "text", "text": text}], "isError": False}
+
+    def _explain_query(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        if "sql" not in arguments:
+            text, failed = "Error: Tool 'explain_query' is missing a required argument: sql", True
+        else:
+            try:
+                text, failed = self.db.explain(arguments["sql"]), False
+            except (UnsafeQueryError, TimeoutError) as e:
+                text, failed = f"Error: {e}", True
+            except Exception as e:  # the database's own error: a syntax mistake, an unknown table, ...
+                text, failed = f"Error: {type(e).__name__}: {e}", True
+        return {"content": [{"type": "text", "text": text}], "isError": failed}
 
 
 def serve(server: McpServer, stdin: TextIO, stdout: TextIO) -> None:

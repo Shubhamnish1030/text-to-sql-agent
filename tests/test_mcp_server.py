@@ -156,7 +156,9 @@ def test_initialize_without_a_protocol_version_is_refused(server):
 
 def test_tools_list_offers_the_database_tools(server):
     tools = send(server, "tools/list")["result"]["tools"]
-    assert [t["name"] for t in tools] == ["list_tables", "find_tables", "describe_table", "sample_rows", "run_query"]
+    assert [t["name"] for t in tools] == [
+        "list_tables", "find_tables", "describe_table", "sample_rows", "run_query", "explain_query",
+    ]
     for tool in tools:
         # no Claude-API-only keys like "strict"
         assert set(tool) <= {"name", "description", "inputSchema", "outputSchema", "annotations"}
@@ -173,8 +175,8 @@ def test_final_answer_is_not_offered_over_mcp():
 def test_mcp_tools_reuse_the_agents_definitions():
     by_name = {t["name"]: t for t in TOOLS}
     for tool in mcp_tools():
-        if tool["name"] == "find_tables":
-            continue  # the one tool that only exists over MCP
+        if tool["name"] in ("find_tables", "explain_query"):
+            continue  # these two only exist over MCP
         assert tool["description"] == by_name[tool["name"]]["description"]
         if tool["name"] != "sample_rows":
             assert tool["inputSchema"] == by_name[tool["name"]]["input_schema"]
@@ -443,7 +445,7 @@ def test_the_server_works_as_a_real_subprocess(db):
     replies = [json.loads(line) for line in done.stdout.splitlines()]
     assert [r["id"] for r in replies] == [1, 2, 3, 4]
     assert replies[0]["result"]["protocolVersion"] == "2025-06-18"
-    assert len(replies[1]["result"]["tools"]) == 5
+    assert len(replies[1]["result"]["tools"]) == 6
     assert replies[2]["result"]["structuredContent"]["rows"] == [[275]]
     assert replies[3]["result"]["isError"] is True
     assert "serving chinook.db" in done.stderr
@@ -484,3 +486,23 @@ def test_find_tables_says_when_nothing_matches_and_points_to_list_tables(server)
 def test_find_tables_checks_its_arguments_like_the_other_tools(server, arguments, problem):
     result = call(server, "find_tables", arguments)
     assert result["isError"] is True and text_of(result) == f"Error: {problem}"
+
+
+def test_explain_query_returns_the_plan_without_running_the_query(server, db):
+    result = call(server, "explain_query", {"sql": "SELECT * FROM Track WHERE TrackId = 5"})
+    assert result["isError"] is False and "structuredContent" not in result
+    assert text_of(result) == db.explain("SELECT * FROM Track WHERE TrackId = 5")
+    assert "PRIMARY KEY" in text_of(result)
+
+
+@pytest.mark.parametrize("arguments, message", [
+    ({"sql": "DELETE FROM Genre"}, "Error: Only SELECT (or WITH ... SELECT) queries are allowed."),
+    ({"sql": "SELECT 1; DROP TABLE Genre"}, "Error: Only one statement is allowed per query."),
+    ({"sql": "SELECT Title FROM Albums"}, "Error: OperationalError: no such table: Albums"),
+    ({}, "Error: Tool 'explain_query' is missing a required argument: sql"),
+    ({"sql": 7}, "Error: Argument 'sql' of tool 'explain_query' must be a string, got 7"),
+])
+def test_explain_query_failures_are_tool_errors(server, db, arguments, message):
+    result = call(server, "explain_query", arguments)
+    assert result["isError"] is True and text_of(result) == message
+    assert db.run_query("SELECT COUNT(*) FROM Genre").rows == [(25,)]
