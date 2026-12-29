@@ -134,3 +134,20 @@ def test_csv_needs_a_question_or_sql(db, tmp_path, capsys):
         run("--csv", str(tmp_path / "x.csv"))
     assert exit_info.value.code == 2
     assert "--csv needs a question or --sql" in capsys.readouterr().err
+
+
+def test_explain_prints_the_query_plan(db, capsys):
+    assert run("--explain", "SELECT * FROM Track WHERE TrackId = 5") == 0
+    out = capsys.readouterr().out
+    assert "SEARCH" in out and "PRIMARY KEY" in out
+
+
+@pytest.mark.parametrize("sql, message", [
+    ("DELETE FROM Genre", "Only SELECT (or WITH ... SELECT) queries are allowed."),
+    ("SELECT Title FROM Albums", "OperationalError: no such table: Albums"),
+])
+def test_explain_reports_a_refused_or_broken_query(db, capsys, sql, message):
+    with pytest.raises(SystemExit) as exit_info:
+        run("--explain", sql)
+    assert str(exit_info.value.code) == message
+    assert capsys.readouterr().out == ""

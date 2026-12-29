@@ -6,6 +6,7 @@
     python -m t2s --tables   # list the tables, without calling the model
     python -m t2s --describe Track   # one table's columns and keys, also without the model
     python -m t2s --sql "SELECT Name FROM Genre LIMIT 3"   # run your own read-only query
+    python -m t2s --explain "SELECT * FROM Track WHERE TrackId = 5"   # the query plan, nothing is run
     python -m t2s --suggest-tables "Which artists have the most tracks?"   # where to look, by word matching
 """
 
@@ -23,7 +24,7 @@ from sqlalchemy.exc import ArgumentError
 
 from .agent import DEFAULT_MAX_TURNS, DEFAULT_MODEL, AgentResult, Step, TextToSQLAgent
 from .cache import CachedDatabase
-from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, QueryResult, format_result
+from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, QueryResult, UnsafeQueryError, format_result
 from .history import append_history, format_entry, read_history
 from .retrieval import suggest_tables
 from .sqldb import open_database
@@ -183,6 +184,11 @@ def main(argv: list[str] | None = None) -> int:
         "checks as the agent's queries (no API key needed).",
     )
     p.add_argument(
+        "--explain",
+        metavar="QUERY",
+        help="Show how the database would run a read-only query, without running it (no API key needed).",
+    )
+    p.add_argument(
         "--csv",
         metavar="FILE",
         help="Also save the result rows to FILE as CSV (with a single question or --sql).",
@@ -262,6 +268,15 @@ def main(argv: list[str] | None = None) -> int:
             print(format_result(result, max_display=args.max_rows))
         if args.csv:
             _write_csv(args.csv, result)
+        return 0
+
+    if args.explain is not None:
+        try:
+            print(db.explain(args.explain))
+        except (UnsafeQueryError, TimeoutError) as e:
+            sys.exit(str(e))
+        except Exception as e:  # the database's own error: a syntax mistake, an unknown table, ...
+            sys.exit(f"{type(e).__name__}: {e}")
         return 0
 
     if args.suggest_tables:

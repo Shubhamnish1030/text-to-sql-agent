@@ -89,6 +89,7 @@ python -m t2s --history asked.jsonl --show-history 5   # the last 5 logged quest
 python -m t2s --tables                       # list the tables; no API key needed
 python -m t2s --describe Album               # one table's columns and keys; no API key needed
 python -m t2s --sql "SELECT ..."             # run your own read-only query; no API key needed
+python -m t2s --explain "SELECT ..."         # the query plan, without running the query; no API key needed
 python -m t2s --suggest-tables "..."         # which tables the question points to; no API key needed
 python -m t2s --hint-tables "..."            # ask the question and send that suggestion with it
 ```
