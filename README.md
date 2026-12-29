@@ -84,6 +84,7 @@ python -m t2s --timeout 30 "..."             # let a slow query run for up to 30
 python -m t2s --json "..." > answer.json     # answer, SQL and rows as JSON, for scripts
 python -m t2s --csv rows.csv "..."           # also save the result rows as a CSV file
 python -m t2s --history asked.jsonl "..."    # keep a log of questions, answers and SQL (or set T2S_HISTORY)
+python -m t2s --history asked.jsonl --show-history 5   # the last 5 logged questions
 python -m t2s --tables                       # list the tables; no API key needed
 python -m t2s --describe Album               # one table's columns and keys; no API key needed
 python -m t2s --sql "SELECT ..."             # run your own read-only query; no API key needed

@@ -18,3 +18,9 @@ def db():
     d = Database(DB_PATH)
     yield d
     d.close()
+
+
+@pytest.fixture(autouse=True)
+def no_history_file_from_the_environment(monkeypatch):
+    """A T2S_HISTORY set in the developer's shell must not collect the questions the tests ask."""
+    monkeypatch.delenv("T2S_HISTORY", raising=False)

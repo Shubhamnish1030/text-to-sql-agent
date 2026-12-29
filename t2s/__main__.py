@@ -23,7 +23,7 @@ from sqlalchemy.exc import ArgumentError
 
 from .agent import DEFAULT_MAX_TURNS, DEFAULT_MODEL, AgentResult, Step, TextToSQLAgent
 from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, QueryResult, format_result
-from .history import append_history
+from .history import append_history, format_entry, read_history
 from .retrieval import suggest_tables
 from .sqldb import open_database
 from .tools import ToolError, execute_tool
@@ -194,6 +194,12 @@ def main(argv: list[str] | None = None) -> int:
         "(default: $T2S_HISTORY, or no history).",
     )
     p.add_argument(
+        "--show-history",
+        type=_positive_int,
+        metavar="N",
+        help="Print the last N questions from the history file and exit.",
+    )
+    p.add_argument(
         "--suggest-tables",
         action="store_true",
         help="Show which tables the question is probably about, by matching its words to "
@@ -215,6 +221,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.csv and not args.question and args.sql is None:
         # In interactive mode every answer would overwrite the file of the one before.
         p.error("--csv needs a question or --sql")
+    if args.show_history:
+        if not args.history:
+            p.error("--show-history needs --history FILE (or $T2S_HISTORY)")
+        entries = read_history(args.history, last=args.show_history)
+        print("\n".join(format_entry(e) for e in entries) if entries else f"No history in {args.history}.")
+        return 0
 
     db = open_or_exit(args.db, timeout_s=args.timeout, schema=args.schema)
 
