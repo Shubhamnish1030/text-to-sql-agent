@@ -17,7 +17,7 @@ from typing import Any
 import sqlalchemy as sa
 from sqlalchemy import event
 
-from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, QueryResult, check_read_only
+from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, QueryResult, check_read_only, format_result
 
 _LABELS = {"postgresql": "PostgreSQL", "mysql": "MySQL", "mariadb": "MySQL/MariaDB"}
 
@@ -160,7 +160,22 @@ class ServerDatabase:
         Raises UnsafeQueryError if the SQL is not a single SELECT/WITH statement
         and TimeoutError if the server stops it for running too long.
         """
-        sql = check_read_only(sql, self.dialect)
+        return self._execute(check_read_only(sql, self.dialect), max_rows)
+
+    def explain(self, sql: str) -> str:
+        """How the server would run a query (EXPLAIN), without running it.
+
+        The query goes through the same check as ``run_query``. PostgreSQL
+        answers with lines of text, MySQL with a table that has one row for
+        each table it reads.
+        """
+        plan = self._execute("EXPLAIN " + check_read_only(sql, self.dialect), max_rows=1000)
+        if self.dialect == "postgresql":
+            return "\n".join(str(row[0]) for row in plan.rows)
+        return format_result(plan, max_display=1000)
+
+    def _execute(self, sql: str, max_rows: int) -> QueryResult:
+        """Send SQL that has already been checked to the server."""
         # Raw DB-API cursor with no parameters: drivers don't treat '%' or ':x'
         # in the SQL as placeholders, so LIKE 'a%' works as written.
         conn = self.engine.raw_connection()

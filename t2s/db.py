@@ -345,6 +345,30 @@ class Database:
         truncated = len(rows) > max_rows
         return QueryResult(columns, rows[:max_rows], truncated, elapsed)
 
+    def explain(self, sql: str) -> str:
+        """How SQLite would run a query (EXPLAIN QUERY PLAN), without running it.
+
+        The query goes through the same check as ``run_query``, so only a
+        single SELECT/WITH statement can be explained. "SCAN" means every row
+        of a table is read; "SEARCH ... USING INDEX" means an index is used.
+        """
+        sql = check_read_only(sql)
+        return format_plan(self.conn.execute(f"EXPLAIN QUERY PLAN {sql}").fetchall())
+
+
+def format_plan(rows: list[tuple]) -> str:
+    """SQLite's EXPLAIN QUERY PLAN rows as an indented tree.
+
+    Each row is (id, parent id, unused, text). A step that belongs to another
+    (the scan inside a subquery) is indented under it.
+    """
+    depth: dict[int, int] = {0: -1}  # 0 is the invisible root every top-level step hangs from
+    lines = []
+    for step_id, parent, _unused, detail in rows:
+        depth[step_id] = depth.get(parent, -1) + 1
+        lines.append("  " * depth[step_id] + str(detail))
+    return "\n".join(lines)
+
 
 def format_result(result: QueryResult, max_display: int = 50) -> str:
     """Render a result as a compact pipe-separated table for the model."""

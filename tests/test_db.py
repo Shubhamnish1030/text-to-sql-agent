@@ -2,7 +2,7 @@ import sqlite3
 
 import pytest
 
-from t2s.db import Database, QueryResult, UnsafeQueryError, check_read_only, format_result
+from t2s.db import Database, QueryResult, UnsafeQueryError, check_read_only, format_plan, format_result
 
 
 @pytest.mark.parametrize("sql", [
@@ -387,3 +387,47 @@ def test_opens_a_file_whose_name_has_uri_characters(tmp_path, name):
         assert database.list_tables() == ["notes"]
     finally:
         database.close()
+
+
+def test_explain_shows_how_a_query_would_run(db):
+    # the exact wording differs between SQLite versions, so only the stable parts are checked
+    by_key = db.explain("SELECT * FROM Track WHERE TrackId = 5")
+    assert "SEARCH" in by_key and "PRIMARY KEY" in by_key
+    full_scan = db.explain("SELECT * FROM Track WHERE Composer = 'x'")
+    assert "SCAN" in full_scan and "PRIMARY KEY" not in full_scan
+
+
+def test_explain_does_not_run_the_query(db):
+    db.timeout_s = 0.2
+    endless = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c) SELECT COUNT(*) FROM c"
+    assert db.explain(endless)  # running it would hit the timeout, as test_timeout shows
+
+
+@pytest.mark.parametrize("sql", ["DELETE FROM Genre", "SELECT 1; DROP TABLE Genre", ""])
+def test_explain_refuses_what_run_query_refuses(db, sql):
+    with pytest.raises(UnsafeQueryError):
+        db.explain(sql)
+    assert db.run_query("SELECT COUNT(*) FROM Genre").rows == [(25,)]
+
+
+def test_explain_of_a_query_with_a_mistake_is_the_databases_error(db):
+    with pytest.raises(sqlite3.OperationalError, match="no such table: Albums"):
+        db.explain("SELECT Title FROM Albums")
+
+
+def test_format_plan_indents_a_step_under_the_step_it_belongs_to():
+    rows = [
+        (2, 0, 216, "SCAN Track"),
+        (7, 0, 0, "SCALAR SUBQUERY 1"),
+        (12, 7, 216, "SCAN Track"),
+        (20, 12, 0, "USE TEMP B-TREE"),
+        (30, 0, 0, "USE TEMP B-TREE FOR ORDER BY"),
+    ]
+    assert format_plan(rows).splitlines() == [
+        "SCAN Track",
+        "SCALAR SUBQUERY 1",
+        "  SCAN Track",
+        "    USE TEMP B-TREE",
+        "USE TEMP B-TREE FOR ORDER BY",
+    ]
+    assert format_plan([]) == ""
