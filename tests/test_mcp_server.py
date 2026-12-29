@@ -12,6 +12,7 @@ from t2s.mcp_server import (
     PROTOCOL_VERSIONS,
     McpServer,
     RpcError,
+    argument_problem,
     error_response,
     mcp_tools,
     parse_message,
@@ -223,3 +224,27 @@ def test_calling_a_tool_that_is_not_offered_is_a_protocol_error(server, name):
 def test_a_malformed_tool_call_is_a_protocol_error(server, params, problem):
     reply = send(server, "tools/call", params)
     assert reply["error"]["code"] == INVALID_PARAMS and problem in reply["error"]["message"]
+
+
+@pytest.mark.parametrize("name, arguments, problem", [
+    ("describe_table", {"table": 5}, "Argument 'table' of tool 'describe_table' must be a string, got 5"),
+    ("describe_table", {"table": None}, "Argument 'table' of tool 'describe_table' must be a string, got null"),
+    ("describe_table", {"table": ["Album"]}, "must be a string, got [\"Album\"]"),
+    ("sample_rows", {"table": "Genre", "limit": "2"}, "Argument 'limit' of tool 'sample_rows' must be a whole number, got \"2\""),
+    ("sample_rows", {"table": "Genre", "limit": 2.5}, "must be a whole number, got 2.5"),
+    ("sample_rows", {"table": "Genre", "limit": True}, "must be a whole number, got true"),
+    ("run_query", {"sql": {"text": "SELECT 1"}}, "Argument 'sql' of tool 'run_query' must be a string"),
+    ("run_query", {"query": "SELECT 1"}, "Tool 'run_query' has no argument named: query"),
+    ("list_tables", {"schema": "public", "all": True}, "Tool 'list_tables' has no argument named: schema, all"),
+])
+def test_arguments_of_the_wrong_type_or_name_are_tool_errors(server, name, arguments, problem):
+    result = call(server, name, arguments)
+    assert result["isError"] is True
+    assert problem in text_of(result) and text_of(result).startswith("Error: ")
+
+
+def test_arguments_that_fit_the_schema_have_no_problem():
+    assert argument_problem("sample_rows", {"table": "Genre", "limit": 3}) is None
+    assert argument_problem("list_tables", {}) is None
+    # a missing argument is reported by the tool itself, with the same words the agent gets
+    assert argument_problem("run_query", {}) is None

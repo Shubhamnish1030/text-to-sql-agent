@@ -49,6 +49,28 @@ def mcp_tools() -> list[dict[str, Any]]:
     ]
 
 
+_JSON_TYPES = {"string": (str, "a string"), "integer": (int, "a whole number")}
+
+
+def argument_problem(name: str, arguments: dict[str, Any]) -> str | None:
+    """What is wrong with the arguments of a call to tool ``name``, or None if they fit its schema.
+
+    The Claude API checks arguments against the schema before the agent sees
+    them (``strict``). An MCP client may send anything, so the names and types
+    are checked here. Missing arguments are left to ``execute_tool``.
+    """
+    properties = next(t for t in TOOLS if t["name"] == name)["input_schema"]["properties"]
+    unknown = [key for key in arguments if key not in properties]
+    if unknown:
+        return f"Tool '{name}' has no argument named: {', '.join(unknown)}"
+    for key, value in arguments.items():
+        python_type, words = _JSON_TYPES[properties[key]["type"]]
+        # bool is a subclass of int in Python, but true is not a number in JSON
+        if isinstance(value, bool) or not isinstance(value, python_type):
+            return f"Argument '{key}' of tool '{name}' must be {words}, got {json.dumps(value, default=str)}"
+    return None
+
+
 class RpcError(Exception):
     """A failure that goes back to the client as a JSON-RPC error."""
 
@@ -190,6 +212,9 @@ class McpServer:
         arguments = params.get("arguments", {})
         if not isinstance(arguments, dict):
             raise RpcError(INVALID_PARAMS, "Invalid params: 'arguments' must be an object.")
+        problem = argument_problem(name, arguments)
+        if problem:
+            return {"content": [{"type": "text", "text": f"Error: {problem}"}], "isError": True}
         try:
             text, _result = execute_tool(self.db, name, arguments, max_rows=self.max_rows)
         except ToolError as e:
