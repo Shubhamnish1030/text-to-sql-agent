@@ -108,6 +108,9 @@ def _strip_comments_and_literals(sql: str, dialect: str = "sqlite", backslash: b
             out.append(" ")
             i = end
         elif sql.startswith("/*", i):
+            if dialect in _MYSQL_DIALECTS and (sql.startswith("/*!", i) or sql.startswith("/*M!", i)):
+                # MySQL (and MariaDB, for /*M!) runs the text inside as SQL.
+                raise UnsafeQueryError("Comments that start with /*! are run as SQL by MySQL and are not allowed.")
             end = sql.find("*/", i + 2)
             if end == -1:
                 out.append(sql[i:])

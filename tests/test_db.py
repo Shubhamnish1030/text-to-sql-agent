@@ -179,6 +179,26 @@ def test_double_dash_always_starts_a_comment_outside_mysql():
             check_read_only("SELECT 1 --'\n; DELETE FROM Track; --'", dialect)
 
 
+@pytest.mark.parametrize("sql", [
+    "SELECT 1 /*! INTO OUTFILE '/tmp/x' */",
+    "SELECT 1 /*!50000 INTO OUTFILE '/tmp/x' */",
+    "SELECT /*! SQL_NO_CACHE */ Name FROM Genre",   # harmless here, but the checker does not judge the inside
+    "SELECT 1 /*M! INTO OUTFILE '/tmp/x' */",       # MariaDB's own form
+])
+@pytest.mark.parametrize("dialect", ["mysql", "mariadb"])
+def test_mysql_executable_comments_are_refused(sql, dialect):
+    with pytest.raises(UnsafeQueryError, match=r"Comments that start with /\*! are run as SQL"):
+        check_read_only(sql, dialect)
+
+
+def test_text_that_looks_like_an_executable_comment_inside_a_string_is_allowed():
+    assert check_read_only("SELECT '/*! not a comment */' AS s", "mysql")
+    assert check_read_only("SELECT 1 /* plain comment! */", "mysql")
+    # other databases read /*! ... */ as an ordinary comment
+    assert check_read_only("SELECT 1 /*! INTO OUTFILE '/tmp/x' */", "postgresql")
+    assert check_read_only("SELECT 1 /*! INTO OUTFILE '/tmp/x' */")
+
+
 def test_a_backslash_is_plain_text_in_sqlite_strings(db):
     # the string is the single character \, and the query really runs
     assert db.run_query(r"SELECT '\' AS s, 'drop; it' AS note").rows == [("\\", "drop; it")]
