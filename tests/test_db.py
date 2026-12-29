@@ -199,6 +199,21 @@ def test_text_that_looks_like_an_executable_comment_inside_a_string_is_allowed()
     assert check_read_only("SELECT 1 /*! INTO OUTFILE '/tmp/x' */")
 
 
+@pytest.mark.parametrize("sql", [
+    "SELECT /*+ MAX_EXECUTION_TIME(0) */ COUNT(*) FROM Track a, Track b, Track c",
+    "SELECT /*+ SET_VAR(max_execution_time=0) */ 1",
+    "SELECT /*+SET_VAR(sql_mode='') */ 1",
+])
+def test_mysql_optimizer_hints_are_refused(sql):
+    with pytest.raises(UnsafeQueryError, match="Optimizer hints"):
+        check_read_only(sql, "mysql")
+
+
+def test_a_comment_that_starts_with_a_plus_is_fine_outside_mysql():
+    assert check_read_only("SELECT /*+ just a note */ 1")
+    assert check_read_only("SELECT '/*+ MAX_EXECUTION_TIME(0) */' AS s", "mysql")
+
+
 def test_a_backslash_is_plain_text_in_sqlite_strings(db):
     # the string is the single character \, and the query really runs
     assert db.run_query(r"SELECT '\' AS s, 'drop; it' AS note").rows == [("\\", "drop; it")]

@@ -111,6 +111,9 @@ def _strip_comments_and_literals(sql: str, dialect: str = "sqlite", backslash: b
             if dialect in _MYSQL_DIALECTS and (sql.startswith("/*!", i) or sql.startswith("/*M!", i)):
                 # MySQL (and MariaDB, for /*M!) runs the text inside as SQL.
                 raise UnsafeQueryError("Comments that start with /*! are run as SQL by MySQL and are not allowed.")
+            if dialect in _MYSQL_DIALECTS and sql.startswith("/*+", i):
+                # e.g. /*+ MAX_EXECUTION_TIME(0) */ or /*+ SET_VAR(...) */ would undo the session's limits.
+                raise UnsafeQueryError("Optimizer hints (/*+ ... */) are not allowed: they can lift the query timeout.")
             end = sql.find("*/", i + 2)
             if end == -1:
                 out.append(sql[i:])
