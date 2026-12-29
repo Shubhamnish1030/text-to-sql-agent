@@ -214,6 +214,39 @@ def test_a_comment_that_starts_with_a_plus_is_fine_outside_mysql():
     assert check_read_only("SELECT '/*+ MAX_EXECUTION_TIME(0) */' AS s", "mysql")
 
 
+@pytest.mark.parametrize("sql", [
+    # in an E'...' string \' is an escaped quote, so the string ends at the third quote
+    r"SELECT E'\''; DELETE FROM Track; --'",
+    r"SELECT E'\'', pg_read_file('/etc/passwd') --'",
+    r"SELECT e'a\\\''; DELETE FROM Track; --'",
+    # a plain string ends at the second quote
+    r"SELECT 'a\'; DELETE FROM Track; --'",
+    # a string continued on the next line keeps the E
+    "SELECT E'a'\n'\\''; DELETE FROM Track; --'",
+    # harmless, but spelled the ambiguous way
+    r"SELECT E'it\'s' AS s",
+])
+def test_postgres_backslash_before_a_quote_is_refused(sql):
+    with pytest.raises(UnsafeQueryError):
+        check_read_only(sql, "postgresql")
+
+
+def test_postgres_error_for_a_backslash_quote_says_what_to_write():
+    with pytest.raises(UnsafeQueryError, match="Write '' for a quote inside a string"):
+        check_read_only(r"SELECT E'it\'s' AS s", "postgresql")
+
+
+@pytest.mark.parametrize("sql", [
+    r"SELECT 'it''s; fine' AS s",
+    r"SELECT E'line\nbreak; here' AS s",            # a backslash that is not before a quote
+    r"SELECT 'C:\\temp\\' AS path, 'a;b' AS s",     # the same string either way
+    r"SELECT regexp_replace(name, '\s+', ' ') FROM artist",
+    r'SELECT "odd\" FROM t',                        # no escapes in a double-quoted name
+])
+def test_postgres_strings_without_the_ambiguous_escape_are_allowed(sql):
+    assert check_read_only(sql, "postgresql")
+
+
 def test_a_backslash_is_plain_text_in_sqlite_strings(db):
     # the string is the single character \, and the query really runs
     assert db.run_query(r"SELECT '\' AS s, 'drop; it' AS note").rows == [("\\", "drop; it")]

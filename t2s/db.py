@@ -122,6 +122,14 @@ def _strip_comments_and_literals(sql: str, dialect: str = "sqlite", backslash: b
             i = end + 2
         elif sql[i] in ("'", '"', "`"):
             end = _closing_quote(sql, i, backslash)
+            if dialect == "postgresql" and sql[i] == "'" and end != _closing_quote(sql, i, backslash=True):
+                # PostgreSQL takes \' as an escaped quote in E'...' strings (and in every
+                # string when standard_conforming_strings is off) but not in plain ones.
+                # Rather than guess which kind this is, refuse the one spelling they differ on.
+                raise UnsafeQueryError(
+                    "A backslash before a quote does not mean the same in every PostgreSQL string. "
+                    "Write '' for a quote inside a string."
+                )
             if end == -1:
                 out.append(sql[i:])
                 break
