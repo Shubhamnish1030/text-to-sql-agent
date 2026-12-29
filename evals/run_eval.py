@@ -5,8 +5,9 @@
     python evals/run_eval.py --ids q07 q15   # specific questions
     python evals/run_eval.py --level hard    # only the hard questions
     python evals/run_eval.py --output out.json   # choose where the results go
+    python evals/run_eval.py --check         # only run the reference queries; no API key needed
 
-Each run makes real API calls (roughly 4-8 model calls per question).
+Each run makes real API calls (roughly 4-8 model calls per question), except with --check.
 """
 
 from __future__ import annotations
@@ -26,6 +27,27 @@ from t2s.agent import DEFAULT_MODEL  # noqa: E402
 from t2s.compare import results_match  # noqa: E402
 
 
+def check_references(db: Database, questions: list[dict]) -> int:
+    """Run every reference query and report the ones a question cannot be scored against.
+
+    A reference query that fails, returns no rows or is cut off by the row
+    cap would make its question fail (or pass) for the wrong reason.
+    Returns 0 if all are fine, 1 otherwise.
+    """
+    bad = 0
+    for q in questions:
+        try:
+            result = db.run_query(q["gold_sql"], max_rows=10_000)
+            problem = "returns no rows" if not result.rows else "hits the row cap" if result.truncated else None
+            size = f"{len(result.rows)} rows, {len(result.columns)} columns"
+        except Exception as e:
+            problem, size = f"{type(e).__name__}: {e}", ""
+        bad += problem is not None
+        print(f"{'BAD ' if problem else 'ok  '}  {q['id']} [{q['level']}] {problem or size}")
+    print(f"\n{len(questions) - bad}/{len(questions)} reference queries are usable")
+    return 1 if bad else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--db", default=str(ROOT / "data" / "chinook.db"))
@@ -36,6 +58,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--ids", nargs="*")
     p.add_argument("--level", choices=["easy", "medium", "hard"], help="Only run questions of this level.")
     p.add_argument("--output", metavar="FILE", help="Save the results to FILE instead of evals/results/.")
+    p.add_argument(
+        "--check",
+        action="store_true",
+        help="Run only the reference queries, to see that each one works and returns rows. "
+        "Nothing is sent to the model, so no API key is needed.",
+    )
     args = p.parse_args(argv)
 
     questions = json.loads(Path(args.questions).read_text())
@@ -55,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
         sys.exit("No questions to run: check the question file and the filters.")
 
     db = Database(args.db)
+    if args.check:
+        return check_references(db, questions)
     agent = TextToSQLAgent(db, model=args.model, effort=args.effort)
     records, passed = [], 0
     tokens_in = tokens_out = 0

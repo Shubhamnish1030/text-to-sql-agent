@@ -115,3 +115,56 @@ def test_a_passed_question_prints_no_queries(db, tmp_path, monkeypatch, capsys):
     printed = capsys.readouterr().out
     assert "PASS  q01" in printed
     assert "predicted:" not in printed and "reference:" not in printed
+
+
+class NoAgent:
+    def __init__(self, db, **kw):
+        raise AssertionError("--check must not create the agent")
+
+
+def test_check_runs_only_the_reference_queries(db, tmp_path, monkeypatch, capsys):
+    questions = [
+        {"id": "q01", "level": "easy", "question": "How many genres?", "gold_sql": GOLD},
+        {"id": "q02", "level": "hard", "question": "Genres?", "gold_sql": "SELECT GenreId, Name FROM Genre"},
+    ]
+    assert run(tmp_path, monkeypatch, "--check", questions_list=questions, agent=NoAgent) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "ok    q01 [easy] 1 rows, 1 columns",
+        "ok    q02 [hard] 25 rows, 2 columns",
+        "",
+        "2/2 reference queries are usable",
+    ]
+    assert not (tmp_path / "results").exists()  # no results file is written
+
+
+def test_check_reports_reference_queries_that_cannot_be_scored_against(db, tmp_path, monkeypatch, capsys):
+    questions = [
+        {"id": "q01", "level": "easy", "question": "ok", "gold_sql": GOLD},
+        {"id": "q02", "level": "easy", "question": "typo", "gold_sql": "SELECT Nme FROM Genre"},
+        {"id": "q03", "level": "easy", "question": "empty", "gold_sql": "SELECT Name FROM Genre WHERE GenreId < 0"},
+        {"id": "q04", "level": "easy", "question": "write", "gold_sql": "DELETE FROM Genre"},
+    ]
+    assert run(tmp_path, monkeypatch, "--check", questions_list=questions, agent=NoAgent) == 1
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("ok    q01")
+    assert lines[1] == "BAD   q02 [easy] OperationalError: no such column: Nme"
+    assert lines[2] == "BAD   q03 [easy] returns no rows"
+    assert lines[3] == "BAD   q04 [easy] UnsafeQueryError: Only SELECT (or WITH ... SELECT) queries are allowed."
+    assert lines[-1] == "1/4 reference queries are usable"
+
+
+def test_check_respects_the_question_filters(db, tmp_path, monkeypatch, capsys):
+    questions = [
+        {"id": "q01", "level": "easy", "question": "a", "gold_sql": GOLD},
+        {"id": "q02", "level": "hard", "question": "b", "gold_sql": GOLD},
+    ]
+    assert run(tmp_path, monkeypatch, "--check", "--level", "hard", questions_list=questions, agent=NoAgent) == 0
+    out = capsys.readouterr().out
+    assert "q02" in out and "q01" not in out and "1/1 reference queries" in out
+
+
+def test_check_passes_on_the_real_question_file(db, monkeypatch, capsys):
+    monkeypatch.setattr(run_eval, "TextToSQLAgent", NoAgent)
+    assert run_eval.main(["--db", str(DB_PATH), "--check"]) == 0
+    total = len(json.loads((ROOT / "evals" / "questions.json").read_text()))
+    assert f"{total}/{total} reference queries are usable" in capsys.readouterr().out

@@ -265,7 +265,10 @@ python evals/run_eval.py --limit 5
 python evals/run_eval.py --level hard # only one level: easy, medium or hard
 python evals/run_eval.py --effort low # compare settings
 python evals/run_eval.py --output run.json   # choose the results file
+python evals/run_eval.py --check      # only run the reference queries; no API key needed
 ```
+
+`--check` is for editing the question file: it runs every reference query and flags the ones that fail, return no rows or hit the row cap, without calling the model.
 
 Results are saved to `evals/results/` with per-question SQL, answers, tool-call counts and token usage, so you can compare models and effort levels.
 
