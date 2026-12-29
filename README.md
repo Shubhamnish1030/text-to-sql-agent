@@ -84,6 +84,7 @@ python -m t2s --timeout 30 "..."             # let a slow query run for up to 30
 python -m t2s --json "..." > answer.json     # answer, SQL and rows as JSON, for scripts
 python -m t2s --tables                       # list the tables; no API key needed
 python -m t2s --describe Album               # one table's columns and keys; no API key needed
+python -m t2s --sql "SELECT ..."             # run your own read-only query; no API key needed
 python -m t2s --suggest-tables "..."         # which tables the question points to; no API key needed
 python -m t2s --hint-tables "..."            # ask the question and send that suggestion with it
 ```

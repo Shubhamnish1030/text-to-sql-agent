@@ -5,6 +5,7 @@
     python -m t2s --json "Which genre has the most tracks?"   # machine-readable
     python -m t2s --tables   # list the tables, without calling the model
     python -m t2s --describe Track   # one table's columns and keys, also without the model
+    python -m t2s --sql "SELECT Name FROM Genre LIMIT 3"   # run your own read-only query
     python -m t2s --suggest-tables "Which artists have the most tracks?"   # where to look, by word matching
 """
 
@@ -20,9 +21,10 @@ import anthropic
 from sqlalchemy.exc import ArgumentError
 
 from .agent import DEFAULT_MAX_TURNS, DEFAULT_MODEL, AgentResult, Step, TextToSQLAgent
-from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, format_result
+from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, QueryResult, format_result
 from .retrieval import suggest_tables
 from .sqldb import open_database
+from .tools import ToolError, execute_tool
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "chinook.db"
 
@@ -62,6 +64,16 @@ def _result_as_dict(res: AgentResult) -> dict:
         "tool_calls": len(res.steps),
         "input_tokens": res.input_tokens,
         "output_tokens": res.output_tokens,
+    }
+
+
+def _rows_as_dict(sql: str, result: QueryResult) -> dict:
+    """A query and its result as plain data, for --sql with --json."""
+    return {
+        "sql": sql,
+        "columns": result.columns,
+        "rows": [list(row) for row in result.rows],
+        "truncated": result.truncated,
     }
 
 
@@ -151,6 +163,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Show one table's columns, keys and row count and exit (no API key needed).",
     )
     p.add_argument(
+        "--sql",
+        metavar="QUERY",
+        help="Run one read-only query yourself and print the result, through the same "
+        "checks as the agent's queries (no API key needed).",
+    )
+    p.add_argument(
         "--suggest-tables",
         action="store_true",
         help="Show which tables the question is probably about, by matching its words to "
@@ -181,6 +199,20 @@ def main(argv: list[str] | None = None) -> int:
             print(db.describe_table(args.describe))
         except ValueError as e:  # unknown table: the message lists the real ones
             sys.exit(str(e))
+        return 0
+
+    if args.sql is not None:
+        if args.question:
+            p.error("--sql runs a query as it is, so it cannot be combined with a question")
+        try:
+            _text, result = execute_tool(db, "run_query", {"sql": args.sql}, max_rows=args.max_rows)
+        except ToolError as e:  # refused by the checker, timed out, or rejected by the database
+            sys.exit(str(e))
+        if args.json:
+            print(json.dumps(_rows_as_dict(args.sql, result), indent=2, ensure_ascii=False, default=str))
+        else:
+            # Nobody is paying for these tokens, so every row up to the cap is shown.
+            print(format_result(result, max_display=args.max_rows))
         return 0
 
     if args.suggest_tables:
