@@ -1,6 +1,6 @@
 # Text-to-SQL Agent
 
-Ask questions about a database in plain English, from the terminal, a web UI or **Slack**. Works with **PostgreSQL, MySQL/MariaDB and SQLite**. The agent explores the schema, writes SQL, runs it, fixes its own mistakes, and answers with both the result and the query it used.
+Ask questions about a database in plain English, from the terminal, a web UI or **Slack**, or plug its read-only database tools into another AI client as an **MCP server**. Works with **PostgreSQL, MySQL/MariaDB and SQLite**. The agent explores the schema, writes SQL, runs it, fixes its own mistakes, and answers with both the result and the query it used.
 
 ```
 $ python -m t2s "Which sales agent brought in the most revenue?"
@@ -153,6 +153,42 @@ streamlit run app.py
 
 Shows the agent's steps live, the answer, the SQL and the result table.
 
+## Use it as an MCP server
+
+The same read-only tools can be handed to another AI client through the [Model Context Protocol](https://modelcontextprotocol.io). The client's own model then explores the schema and runs queries, and no Anthropic API key is needed on this side.
+
+```bash
+python -m t2s.mcp_server                                  # the Chinook demo database
+python -m t2s.mcp_server --db path/to/your.db             # any SQLite database
+python -m t2s.mcp_server --db "postgresql+psycopg://analyst:PASSWORD@host:5432/shop"
+python -m t2s.mcp_server --max-rows 50 --timeout 30       # same limits as the CLI
+```
+
+A client starts the program itself and talks to it over stdin/stdout. For clients that read an `mcpServers` block (Claude Desktop's `claude_desktop_config.json`, a project's `.mcp.json`), the entry looks like this, with your own paths:
+
+```json
+{
+  "mcpServers": {
+    "t2s": {
+      "command": "/path/to/text-to-sql-agent/.venv/bin/python",
+      "args": ["-m", "t2s.mcp_server", "--db", "/path/to/text-to-sql-agent/data/chinook.db"],
+      "env": {"PYTHONPATH": "/path/to/text-to-sql-agent"}
+    }
+  }
+}
+```
+
+| Tool | What it does |
+|---|---|
+| `list_tables` | Names of all tables and views. |
+| `describe_table` | Columns, types, keys, foreign keys and row count of one table. |
+| `sample_rows` | A few example rows (`limit` 1-10, default 3). |
+| `run_query` | One read-only `SELECT`, as a text table and as structured rows. |
+
+Every query goes through the same validator, read-only connection, timeout and row cap as the agent's own queries (see [Safety](#safety)). A refused or failing query comes back as a tool result with `isError` set, so the client's model can read the message and fix its SQL. `final_answer` is not offered, because it only exists to end the agent's own loop.
+
+The server ([`t2s/mcp_server.py`](t2s/mcp_server.py)) is JSON-RPC written by hand on the standard library: `initialize`, `ping`, `tools/list` and `tools/call` over the stdio transport, protocol revisions 2024-11-05 to 2025-06-18. The tests drive it line by line and as a real subprocess over pipes. It has not been tried with Claude Desktop or another real MCP client yet.
+
 ## Use it from Python
 
 The CLI, the web UI and the Slack bot are thin layers over two objects, which you can use in your own code:
@@ -211,7 +247,7 @@ Results are saved to `evals/results/` with per-question SQL, answers, tool-call 
 pytest
 ```
 
-No API key needed: the safety guard (allowed vs blocked queries, read-only enforcement, timeout, row cap), the result comparison, Slack message rendering, and the agent loop driven by a scripted fake client (error recovery, blocked writes, turn limit, refusal handling, request shape).
+No API key needed: the safety guard (allowed vs blocked queries, read-only enforcement, timeout, row cap), the result comparison, Slack message rendering, the agent loop driven by a scripted fake client (error recovery, blocked writes, turn limit, refusal handling, request shape), and the MCP server (every request type, and a full session with the server running as a subprocess).
 
 PostgreSQL / MySQL tests run against real servers when given a URL with a **write-capable** user, to prove the session-level read-only mode blocks writes on its own (CI runs both):
 
@@ -253,6 +289,7 @@ t2s/
   db.py         SQLite access, SQL guard, limits
   sqldb.py      PostgreSQL / MySQL access (SQLAlchemy), same interface
   slack_bot.py  Slack bot (Socket Mode)
+  mcp_server.py MCP server (stdio), same tools for other clients
   compare.py    execution-accuracy result matching
   __main__.py   CLI
 app.py          Streamlit UI
@@ -277,7 +314,7 @@ tests/          offline unit tests
 - [ ] Schema retrieval (embeddings) for databases with hundreds of tables
 - [ ] Larger benchmark (Spider / BIRD dev subset)
 - [ ] Charts for numeric results
-- [ ] Expose as an MCP server so Claude Desktop and other clients can use it
+- [x] MCP server, so other MCP clients can use the database tools (not yet tried with a real client)
 
 ## License
 
