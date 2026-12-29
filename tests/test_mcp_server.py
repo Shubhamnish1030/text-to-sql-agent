@@ -165,3 +165,61 @@ def test_mcp_tools_reuse_the_agents_definitions():
     for tool in mcp_tools():
         assert tool["description"] == by_name[tool["name"]]["description"]
         assert tool["inputSchema"] == by_name[tool["name"]]["input_schema"]
+
+
+def call(server, name, arguments=None):
+    """Call one tool and return the result part of the reply."""
+    params = {"name": name}
+    if arguments is not None:
+        params["arguments"] = arguments
+    return send(server, "tools/call", params)["result"]
+
+
+def text_of(result):
+    assert [block["type"] for block in result["content"]] == ["text"]
+    return result["content"][0]["text"]
+
+
+def test_list_tables_can_be_called_with_or_without_arguments(server, db):
+    for arguments in (None, {}):
+        result = call(server, "list_tables", arguments)
+        assert result["isError"] is False
+        assert text_of(result).splitlines() == db.list_tables()
+
+
+def test_describe_table_returns_the_same_text_the_agent_sees(server, db):
+    result = call(server, "describe_table", {"table": "album"})  # the name is case-insensitive
+    assert result["isError"] is False
+    assert text_of(result) == db.describe_table("Album")
+    assert "ArtistId -> Artist.ArtistId" in text_of(result)
+
+
+def test_sample_rows_returns_a_small_table(server):
+    lines = text_of(call(server, "sample_rows", {"table": "Genre", "limit": 2})).splitlines()
+    assert lines == ["GenreId | Name", "1 | Rock", "2 | Jazz", "(2 rows)"]
+
+
+def test_a_failing_tool_is_a_result_with_is_error_set(server):
+    result = call(server, "describe_table", {"table": "Songs"})
+    assert result["isError"] is True
+    # the message names the real tables, so the client's model can correct itself
+    assert text_of(result).startswith("Error: Unknown table 'Songs'. Available: Album, Artist")
+    result = call(server, "describe_table", {})
+    assert result["isError"] is True and "missing a required argument: table" in text_of(result)
+
+
+@pytest.mark.parametrize("name", ["final_answer", "drop_table", ""])
+def test_calling_a_tool_that_is_not_offered_is_a_protocol_error(server, name):
+    reply = send(server, "tools/call", {"name": name, "arguments": {"sql": "SELECT 1", "answer": "1"}})
+    assert reply["error"] == {"code": INVALID_PARAMS, "message": f"Unknown tool: {name}"}
+
+
+@pytest.mark.parametrize("params, problem", [
+    ({}, "'name' must be a string"),
+    ({"name": 5}, "'name' must be a string"),
+    ({"name": "list_tables", "arguments": []}, "'arguments' must be an object"),
+    ({"name": "list_tables", "arguments": "none"}, "'arguments' must be an object"),
+])
+def test_a_malformed_tool_call_is_a_protocol_error(server, params, problem):
+    reply = send(server, "tools/call", params)
+    assert reply["error"]["code"] == INVALID_PARAMS and problem in reply["error"]["message"]

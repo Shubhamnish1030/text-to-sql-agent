@@ -10,7 +10,7 @@ import json
 from typing import Any, Callable
 
 from .db import DEFAULT_MAX_ROWS
-from .tools import TOOLS
+from .tools import TOOLS, ToolError, execute_tool
 
 # JSON-RPC 2.0 error codes
 PARSE_ERROR = -32700       # the text is not JSON
@@ -114,6 +114,7 @@ class McpServer:
         self._methods: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "initialize": self._initialize,
             "ping": self._ping,
+            "tools/call": self._tools_call,
             "tools/list": self._tools_list,
         }
 
@@ -172,3 +173,25 @@ class McpServer:
     def _tools_list(self, params: dict[str, Any]) -> dict[str, Any]:
         # The list is short, so it is never split into pages and there is no nextCursor.
         return {"tools": mcp_tools()}
+
+    def _tools_call(self, params: dict[str, Any]) -> dict[str, Any]:
+        """Run one tool and return what it printed.
+
+        A request for a tool that does not exist is a protocol error. A tool
+        that fails (unknown table, bad SQL, a refused write) is a normal result
+        with ``isError`` set, so the client's model sees the message and can
+        try again, the same way the agent loop feeds errors back.
+        """
+        name = params.get("name")
+        if not isinstance(name, str):
+            raise RpcError(INVALID_PARAMS, "Invalid params: 'name' must be a string.")
+        if name not in MCP_TOOL_NAMES:
+            raise RpcError(INVALID_PARAMS, f"Unknown tool: {name}")
+        arguments = params.get("arguments", {})
+        if not isinstance(arguments, dict):
+            raise RpcError(INVALID_PARAMS, "Invalid params: 'arguments' must be an object.")
+        try:
+            text, _result = execute_tool(self.db, name, arguments, max_rows=self.max_rows)
+        except ToolError as e:
+            return {"content": [{"type": "text", "text": f"Error: {e}"}], "isError": True}
+        return {"content": [{"type": "text", "text": text}], "isError": False}
