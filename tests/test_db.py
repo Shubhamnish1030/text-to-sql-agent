@@ -122,6 +122,32 @@ def test_mysql_backslash_escapes_in_harmless_strings_are_allowed(sql):
     assert check_read_only(sql, "mysql")
 
 
+@pytest.mark.parametrize("sql", [
+    # MySQL drops everything from # to the end of the line, so the ' there does not start a string
+    "SELECT 1 # '\n; DELETE FROM Track -- '",
+    "SELECT 1 # '\n INTO OUTFILE '/tmp/x' -- '",
+    "SELECT 1 #\n; DELETE FROM Track",
+    "# SELECT\nDELETE FROM Track",
+])
+def test_mysql_hash_comments_cannot_hide_sql(sql):
+    with pytest.raises(UnsafeQueryError):
+        check_read_only(sql, "mysql")
+
+
+def test_mysql_hash_comments_are_stripped_like_other_comments():
+    assert check_read_only("SELECT Name # delete; update\nFROM Genre", "mysql")
+    assert check_read_only("# monthly report\nSELECT 1", "mysql")
+    assert check_read_only("SELECT '#' AS hash, 'a;b' AS s", "mysql")   # '#' in a string is not a comment
+
+
+def test_hash_is_not_a_comment_outside_mysql():
+    # In PostgreSQL # is an operator, so what follows it on the line is still SQL
+    with pytest.raises(UnsafeQueryError, match="Only one statement"):
+        check_read_only("SELECT 5 # 3; DELETE FROM Track", "postgresql")
+    with pytest.raises(UnsafeQueryError, match="Only one statement"):
+        check_read_only("SELECT 5 # 3; DELETE FROM Track")
+
+
 def test_a_backslash_is_plain_text_in_sqlite_strings(db):
     # the string is the single character \, and the query really runs
     assert db.run_query(r"SELECT '\' AS s, 'drop; it' AS note").rows == [("\\", "drop; it")]

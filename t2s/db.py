@@ -73,13 +73,15 @@ def _strip_comments_and_literals(sql: str, dialect: str = "sqlite", backslash: b
     still see what comes after it.
 
     ``dialect`` matters because the databases do not agree on what quotes a
-    name: ``[name]`` does in SQLite only. ``backslash`` reads ``\\'`` inside a
+    name or starts a comment: ``[name]`` is a name in SQLite only, and ``#``
+    starts a comment in MySQL only. ``backslash`` reads ``\\'`` inside a
     string as an escaped quote instead of the end of the string.
     """
     out = []
     i = 0
     while i < len(sql):
-        if sql.startswith("--", i):
+        if sql.startswith("--", i) or (sql[i] == "#" and dialect in _MYSQL_DIALECTS):
+            # '#' starts a comment in MySQL only (it is an operator in PostgreSQL).
             end = sql.find("\n", i)
             if end == -1:
                 end = len(sql)
