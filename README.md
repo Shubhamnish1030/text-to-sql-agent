@@ -84,6 +84,8 @@ python -m t2s --timeout 30 "..."             # let a slow query run for up to 30
 python -m t2s --json "..." > answer.json     # answer, SQL and rows as JSON, for scripts
 python -m t2s --tables                       # list the tables; no API key needed
 python -m t2s --describe Album               # one table's columns and keys; no API key needed
+python -m t2s --suggest-tables "..."         # which tables the question points to; no API key needed
+python -m t2s --hint-tables "..."            # ask the question and send that suggestion with it
 ```
 
 **Your own PostgreSQL / MySQL database**
@@ -152,6 +154,24 @@ streamlit run app.py
 ```
 
 Shows the agent's steps live, the answer, the SQL and the result table.
+
+## Finding the right tables in a big schema
+
+The agent explores through tools instead of reading the whole schema, but on a database with hundreds of tables even the list of names is long. [`t2s/retrieval.py`](t2s/retrieval.py) narrows it down with plain word matching, with no embeddings, no model call and no index to build:
+
+```
+$ python -m t2s --suggest-tables "playlists and artists"
+Tables that match the question: Artist, Playlist, PlaylistTrack, Album
+Tables needed to join them: Track
+```
+
+1. The question and every table and column name are split into lowercase singular words, so `InvoiceLine`, `invoice_line` and "invoice lines" all become `invoice`, `line`.
+2. A table scores 3 points for the share of its own name the question mentions, and each question word found in its column names adds one point divided by the number of tables that have that word. A `Name` column, which is everywhere, says little; `Milliseconds` says a lot.
+3. For every pair of matching tables, the tables on the shortest foreign-key path between them are added (at most two in between). That is how `Track` appears above, although the question never mentions it.
+
+`--hint-tables` (or `TextToSQLAgent(db, hint_tables=True)`) sends this suggestion to the model as one extra sentence after the question. It is off by default. The MCP server offers the same thing as the `find_tables` tool.
+
+Word matching has clear limits: "songs" does not find `Track`, and "revenue" does not find `Invoice.Total`. The suggestion is worded as a guess, and the model can still call `list_tables`. Whether the hint improves accuracy or cost has not been measured, because the eval has not been run against the live API with it.
 
 ## Use it as an MCP server
 
@@ -291,6 +311,7 @@ t2s/
   sqldb.py      PostgreSQL / MySQL access (SQLAlchemy), same interface
   slack_bot.py  Slack bot (Socket Mode)
   mcp_server.py MCP server (stdio), same tools for other clients
+  retrieval.py  picks a question's tables by word matching
   compare.py    execution-accuracy result matching
   __main__.py   CLI
 app.py          Streamlit UI
@@ -312,7 +333,8 @@ tests/          offline unit tests
 - [x] MySQL / PostgreSQL support (read-only user + read-only session)
 - [x] Slack bot
 - [ ] Business glossary (e.g. "active customer" = ordered in last 90 days) injected into the prompt
-- [ ] Schema retrieval (embeddings) for databases with hundreds of tables
+- [x] Schema retrieval by word matching, for databases with many tables
+- [ ] Schema retrieval with embeddings, so that "songs" finds `Track`
 - [ ] Larger benchmark (Spider / BIRD dev subset)
 - [ ] Charts for numeric results
 - [x] MCP server, so other MCP clients can use the database tools (not yet tried with a real client)
