@@ -35,6 +35,9 @@ _FORBIDDEN = re.compile(
 
 
 _MYSQL_DIALECTS = ("mysql", "mariadb")
+# The opening of a PostgreSQL dollar-quoted string: $$ or $tag$. Any character
+# outside ASCII can be part of the tag.
+_DOLLAR_QUOTE = re.compile(r"\$(?:[A-Za-z_\u0080-\U0010ffff][A-Za-z0-9_\u0080-\U0010ffff]*)?\$")
 
 
 class UnsafeQueryError(ValueError):
@@ -140,6 +143,9 @@ def _strip_comments_and_literals(sql: str, dialect: str = "sqlite", backslash: b
                 # A name in double quotes or backticks is kept, so a keyword inside it is still refused.
                 out.append(sql[i : end + 1])
             i = end + 1
+        elif sql[i] == "$" and dialect == "postgresql" and _DOLLAR_QUOTE.match(sql, i):
+            # $$ ... $$ and $tag$ ... $tag$ are strings in PostgreSQL, and a ' inside one is plain text.
+            raise UnsafeQueryError("Dollar-quoted strings ($$...$$) are not allowed. Write the string in single quotes.")
         elif sql[i] == "[" and dialect == "sqlite":
             # [name] is a quoted name in SQLite. It has no escape: the first ] ends it.
             end = sql.find("]", i + 1)

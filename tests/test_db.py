@@ -247,6 +247,28 @@ def test_postgres_strings_without_the_ambiguous_escape_are_allowed(sql):
     assert check_read_only(sql, "postgresql")
 
 
+@pytest.mark.parametrize("sql", [
+    # the ' inside $$ ... $$ is plain text, so it must not open a string that hides the DELETE
+    "SELECT $$'$$; DELETE FROM Track; SELECT $$'$$",
+    "SELECT $q$'$q$; DELETE FROM Track; SELECT $q$'$q$",
+    "SELECT $_a1$'$_a1$, pg_read_file($$/etc/passwd$$) --'",
+    "SELECT $\u00e9$'$\u00e9$; DELETE FROM Track; --'",
+    "SELECT $$harmless$$",
+])
+def test_postgres_dollar_quoted_strings_are_refused(sql):
+    with pytest.raises(UnsafeQueryError, match="Dollar-quoted strings"):
+        check_read_only(sql, "postgresql")
+
+
+def test_a_dollar_sign_that_is_not_a_quote_is_allowed():
+    assert check_read_only("SELECT '$$ and $x$' AS s, 'a;b' AS t", "postgresql")   # inside a string
+    assert check_read_only("SELECT $1 + $2", "postgresql")                         # numbered parameters
+    assert check_read_only("SELECT price$ FROM t", "postgresql")                   # part of a name
+    # other databases have no dollar quoting
+    assert check_read_only("SELECT $$ AS x", "mysql")
+    assert check_read_only("SELECT $$ AS x")
+
+
 def test_a_backslash_is_plain_text_in_sqlite_strings(db):
     # the string is the single character \, and the query really runs
     assert db.run_query(r"SELECT '\' AS s, 'drop; it' AS note").rows == [("\\", "drop; it")]
