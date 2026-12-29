@@ -89,6 +89,24 @@ def _positive_seconds(value: str) -> float:
     return seconds
 
 
+def open_or_exit(target: str, timeout_s: float = DEFAULT_TIMEOUT_S, schema: str | None = None):
+    """Open the database, or end the program with a message that says what to do."""
+    try:
+        return open_database(target, timeout_s=timeout_s, schema=schema)
+    except FileNotFoundError as e:
+        hint = " Run `python scripts/download_chinook.py` to get the sample database." if target == str(DEFAULT_DB) else ""
+        sys.exit(f"{e}.{hint}")
+    except (ValueError, ArgumentError) as e:
+        # an unsupported database type, or a URL SQLAlchemy cannot read
+        sys.exit(f"Cannot open the database: {e}")
+    except ImportError as e:
+        # e.g. mysql://... asks for a driver that requirements.txt does not install
+        sys.exit(
+            f"Cannot open the database: {e}. Name an installed driver in the URL, "
+            "like postgresql+psycopg://... or mysql+pymysql://..."
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="t2s", description="Ask questions about a SQLite, PostgreSQL or MySQL database.")
     p.add_argument("question", nargs="*", help="Question to ask (omit for interactive mode).")
@@ -138,20 +156,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = p.parse_args(argv)
 
-    try:
-        db = open_database(args.db, timeout_s=args.timeout, schema=args.schema)
-    except FileNotFoundError as e:
-        hint = " Run `python scripts/download_chinook.py` to get the sample database." if args.db == str(DEFAULT_DB) else ""
-        sys.exit(f"{e}.{hint}")
-    except (ValueError, ArgumentError) as e:
-        # an unsupported database type, or a URL SQLAlchemy cannot read
-        sys.exit(f"Cannot open the database: {e}")
-    except ImportError as e:
-        # e.g. mysql://... asks for a driver that requirements.txt does not install
-        sys.exit(
-            f"Cannot open the database: {e}. Name an installed driver in the URL, "
-            "like postgresql+psycopg://... or mysql+pymysql://..."
-        )
+    db = open_or_exit(args.db, timeout_s=args.timeout, schema=args.schema)
 
     if args.tables:
         # Only the database is read here, the model is never called.

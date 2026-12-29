@@ -1,17 +1,27 @@
 """A Model Context Protocol (MCP) server for the read-only database tools.
 
+    python -m t2s.mcp_server                      # the Chinook demo database
+    python -m t2s.mcp_server --db path/to/your.db
+    python -m t2s.mcp_server --db postgresql+psycopg://analyst:pw@host/shop
+
+An MCP client (Claude Desktop, Claude Code, an IDE) starts this program and
+talks to it over stdin and stdout. The client's own model then explores the
+schema and runs read-only queries with the same tools the agent uses.
+
 MCP messages are JSON-RPC 2.0. This module is written with the standard library
 only, in the same spirit as the hand-written agent loop: every step is visible.
 """
 
 from __future__ import annotations
 
+import argparse
 import copy
 import json
+import os
 import sys
 from typing import Any, Callable, TextIO
 
-from .db import DEFAULT_MAX_ROWS
+from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S
 from .tools import TOOLS, ToolError, execute_tool
 
 # JSON-RPC 2.0 error codes
@@ -273,3 +283,52 @@ def serve(server: McpServer, stdin: TextIO, stdout: TextIO) -> None:
         if reply is not None:
             stdout.write(reply + "\n")
             stdout.flush()
+
+
+def main(argv: list[str] | None = None) -> int:
+    # Imported here so that using McpServer from Python does not pull in the CLI.
+    from .__main__ import DEFAULT_DB, _positive_int, _positive_seconds, open_or_exit
+
+    p = argparse.ArgumentParser(
+        prog="python -m t2s.mcp_server",
+        description="Serve read-only database tools to an MCP client over stdin/stdout.",
+    )
+    p.add_argument(
+        "--db",
+        default=os.environ.get("T2S_DB", str(DEFAULT_DB)),
+        help="SQLite file path, or a URL like postgresql+psycopg://user:pw@host/db or "
+        "mysql+pymysql://user:pw@host/db (default: $T2S_DB or the Chinook demo).",
+    )
+    p.add_argument("--schema", default=None, help="Postgres schema / MySQL database to explore.")
+    p.add_argument(
+        "--max-rows",
+        type=_positive_int,
+        default=DEFAULT_MAX_ROWS,
+        help=f"Most rows a query may return (default: {DEFAULT_MAX_ROWS}).",
+    )
+    p.add_argument(
+        "--timeout",
+        type=_positive_seconds,
+        default=DEFAULT_TIMEOUT_S,
+        metavar="SECONDS",
+        help=f"Stop a query that runs longer than this (default: {DEFAULT_TIMEOUT_S:g}).",
+    )
+    args = p.parse_args(argv)
+
+    db = open_or_exit(args.db, timeout_s=args.timeout, schema=args.schema)
+    # MCP messages are UTF-8 whatever the terminal's locale says.
+    for stream in (sys.stdin, sys.stdout):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    print(f"t2s mcp: serving {db.label} on stdio", file=sys.stderr)
+    try:
+        serve(McpServer(db, max_rows=args.max_rows), sys.stdin, sys.stdout)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        db.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

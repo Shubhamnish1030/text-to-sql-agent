@@ -2,8 +2,12 @@
 
 import io
 import json
+import subprocess
+import sys
 
 import pytest
+
+from conftest import DB_PATH, ROOT
 
 from t2s.mcp_server import (
     INTERNAL_ERROR,
@@ -16,6 +20,7 @@ from t2s.mcp_server import (
     RpcError,
     argument_problem,
     error_response,
+    main,
     mcp_tools,
     parse_message,
     result_response,
@@ -387,3 +392,56 @@ def test_an_unexpected_failure_is_an_internal_error_and_the_server_goes_on(serve
     assert captured.err == "t2s mcp: tools/list failed: RuntimeError: connection lost\n"
     assert captured.out == ""  # stdout is for protocol messages only
     assert send(server, "ping")["result"] == {}
+
+
+def test_main_serves_the_database_given_with_db(db, monkeypatch, capsys):
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"name": "run_query", "arguments": {"sql": "SELECT TrackId FROM Track"}}}
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(request) + "\n"))
+    assert main(["--db", str(DB_PATH), "--max-rows", "4"]) == 0
+
+    captured = capsys.readouterr()
+    reply = json.loads(captured.out)  # exactly one line of JSON on stdout
+    assert len(reply["result"]["structuredContent"]["rows"]) == 4
+    assert captured.err == "t2s mcp: serving chinook.db on stdio\n"
+
+
+def test_main_reports_a_missing_database_on_stderr_not_stdout(tmp_path, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--db", str(tmp_path / "nope.db")])
+    assert "Database not found" in str(exit_info.value)
+    assert capsys.readouterr().out == ""
+
+
+@pytest.mark.parametrize("option, value", [("--max-rows", "0"), ("--timeout", "-1")])
+def test_main_rejects_bad_limits(option, value, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        main([option, value])
+    assert exit_info.value.code == 2 and option in capsys.readouterr().err
+
+
+def test_the_server_works_as_a_real_subprocess(db):
+    """Start `python -m t2s.mcp_server` the way an MCP client does and talk to it over pipes."""
+    messages = [
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize",
+         "params": {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "0"}}},
+        {"jsonrpc": "2.0", "method": "notifications/initialized"},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+        {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+         "params": {"name": "run_query", "arguments": {"sql": "SELECT COUNT(*) AS n FROM Artist"}}},
+        {"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+         "params": {"name": "run_query", "arguments": {"sql": "DELETE FROM Artist"}}},
+    ]
+    done = subprocess.run(
+        [sys.executable, "-m", "t2s.mcp_server", "--db", str(DB_PATH)],
+        input="".join(json.dumps(m) + "\n" for m in messages),
+        capture_output=True, text=True, cwd=ROOT, timeout=60,
+    )
+    assert done.returncode == 0
+    replies = [json.loads(line) for line in done.stdout.splitlines()]
+    assert [r["id"] for r in replies] == [1, 2, 3, 4]
+    assert replies[0]["result"]["protocolVersion"] == "2025-06-18"
+    assert len(replies[1]["result"]["tools"]) == 4
+    assert replies[2]["result"]["structuredContent"]["rows"] == [[275]]
+    assert replies[3]["result"]["isError"] is True
+    assert "serving chinook.db" in done.stderr
