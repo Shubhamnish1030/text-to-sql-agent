@@ -165,7 +165,23 @@ def test_mcp_tools_reuse_the_agents_definitions():
     by_name = {t["name"]: t for t in TOOLS}
     for tool in mcp_tools():
         assert tool["description"] == by_name[tool["name"]]["description"]
-        assert tool["inputSchema"] == by_name[tool["name"]]["input_schema"]
+        if tool["name"] != "sample_rows":
+            assert tool["inputSchema"] == by_name[tool["name"]]["input_schema"]
+
+
+def test_limit_of_sample_rows_is_optional_over_mcp(server):
+    schema = next(t for t in mcp_tools() if t["name"] == "sample_rows")["inputSchema"]
+    assert schema["required"] == ["table"]
+    assert schema["properties"]["limit"]["description"] == "Rows to return, 1-10. Default 3."
+    # the agent's own schema is strict, so there every argument stays required
+    agent_schema = next(t for t in TOOLS if t["name"] == "sample_rows")["input_schema"]
+    assert agent_schema["required"] == ["table", "limit"]
+    assert agent_schema["properties"]["limit"]["description"] == "Rows to return, 1-10."
+
+    lines = text_of(call(server, "sample_rows", {"table": "Genre"})).splitlines()
+    assert lines[-1] == "(3 rows)"
+    lines = text_of(call(server, "sample_rows", {"table": "Genre", "limit": 1})).splitlines()
+    assert lines[-1] == "(1 rows)"
 
 
 def call(server, name, arguments=None):

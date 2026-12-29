@@ -6,6 +6,7 @@ only, in the same spirit as the hand-written agent loop: every step is visible.
 
 from __future__ import annotations
 
+import copy
 import json
 from typing import Any, Callable
 
@@ -31,22 +32,26 @@ SERVER_VERSION = "0.1.0"
 MCP_TOOL_NAMES = ("list_tables", "describe_table", "sample_rows", "run_query")
 
 
+DEFAULT_SAMPLE_ROWS = 3
+
+
 def mcp_tools() -> list[dict[str, Any]]:
     """The database tools in the shape MCP's tools/list wants.
 
     They are the agent's own definitions from ``tools.py``. The Claude API
     calls the schema ``input_schema``; MCP calls it ``inputSchema`` and has no
-    ``strict`` flag.
+    ``strict`` flag. One thing differs: strict schemas cannot have optional
+    arguments, MCP schemas can, so ``limit`` of sample_rows is optional here.
     """
     by_name = {tool["name"]: tool for tool in TOOLS}
-    return [
-        {
-            "name": name,
-            "description": by_name[name]["description"],
-            "inputSchema": by_name[name]["input_schema"],
-        }
-        for name in MCP_TOOL_NAMES
-    ]
+    tools = []
+    for name in MCP_TOOL_NAMES:
+        schema = copy.deepcopy(by_name[name]["input_schema"])  # never edit the agent's own schema
+        if name == "sample_rows":
+            schema["required"] = ["table"]
+            schema["properties"]["limit"]["description"] += f" Default {DEFAULT_SAMPLE_ROWS}."
+        tools.append({"name": name, "description": by_name[name]["description"], "inputSchema": schema})
+    return tools
 
 
 _JSON_TYPES = {"string": (str, "a string"), "integer": (int, "a whole number")}
@@ -215,6 +220,8 @@ class McpServer:
         problem = argument_problem(name, arguments)
         if problem:
             return {"content": [{"type": "text", "text": f"Error: {problem}"}], "isError": True}
+        if name == "sample_rows":
+            arguments = {"limit": DEFAULT_SAMPLE_ROWS, **arguments}
         try:
             text, _result = execute_tool(self.db, name, arguments, max_rows=self.max_rows)
         except ToolError as e:
