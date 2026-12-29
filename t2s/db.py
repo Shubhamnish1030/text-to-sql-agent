@@ -41,7 +41,7 @@ class UnsafeQueryError(ValueError):
 def _closing_quote(sql: str, start: int) -> int:
     """Index of the quote that closes the one at ``start``, or -1 if it never closes.
 
-    A doubled quote ('' or "") is an escaped quote, so the text goes on after it.
+    A doubled quote ('', "" or ``) is an escaped quote, so the text goes on after it.
     """
     quote = sql[start]
     i = start + 1
@@ -80,7 +80,7 @@ def _strip_comments_and_literals(sql: str) -> str:
                 break
             out.append(" ")
             i = end + 2
-        elif sql[i] in ("'", '"'):
+        elif sql[i] in ("'", '"', "`"):
             end = _closing_quote(sql, i)
             if end == -1:
                 out.append(sql[i:])
@@ -89,7 +89,7 @@ def _strip_comments_and_literals(sql: str) -> str:
                 # Blank out the string so keywords or ';' inside it don't trip the checks.
                 out.append("''")
             else:
-                # A double-quoted name is kept, so a keyword inside it is still refused.
+                # A name in double quotes or backticks is kept, so a keyword inside it is still refused.
                 out.append(sql[i : end + 1])
             i = end + 1
         else:

@@ -21,6 +21,8 @@ from t2s.db import Database, QueryResult, UnsafeQueryError, check_read_only, for
     "SELECT 'it''s; DROP TABLE Track' AS s",       # '' is an escaped quote, the string goes on
     "SELECT '--' AS dashes, Name FROM Genre",      # '--' in a string does not start a comment
     "SELECT 1 -- it's a comment\n",                # a quote in a comment does not start a string
+    "SELECT `Name` FROM `Genre`",                  # backticks quote a name (MySQL, and SQLite accepts them)
+    "SELECT `it's` FROM t WHERE note = 'a;b'",     # a quote inside backticks does not start a string
     # WITH queries that only read
     "WITH a AS (SELECT 1 AS x), b AS (SELECT x FROM a) SELECT * FROM b",
     "WITH RECURSIVE n(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM n WHERE x < 3) SELECT x FROM n",
@@ -55,6 +57,10 @@ def test_allows_read_only(sql):
     "SELECT '/*'; DELETE FROM Track; SELECT '*/'",
     # a single quote inside a double-quoted name does not start a string
     "SELECT \"'\"; DELETE FROM Track; SELECT \"'\"",
+    # nor does one inside a backtick-quoted name
+    "SELECT `'`; DELETE FROM Track; SELECT `'`",
+    "SELECT `a``'`; DELETE FROM Track; SELECT `'`",  # `` is an escaped backtick, the name goes on
+    "SELECT `delete` FROM t",                       # a keyword inside backticks is still refused
     # Postgres / MySQL: writes, locks and file access hidden inside a SELECT
     "SELECT * INTO new_table FROM Track",
     "SELECT * FROM Track INTO OUTFILE '/tmp/x.csv'",
