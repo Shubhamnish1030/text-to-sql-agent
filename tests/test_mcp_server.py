@@ -9,6 +9,7 @@ from t2s.mcp_server import (
     INVALID_REQUEST,
     METHOD_NOT_FOUND,
     PARSE_ERROR,
+    PROTOCOL_VERSIONS,
     McpServer,
     RpcError,
     error_response,
@@ -111,3 +112,32 @@ def test_a_reply_is_always_a_single_line(server):
     # stdio messages are separated by newlines, so a reply must not contain one
     line = server.handle_line(json.dumps({"jsonrpc": "2.0", "id": "a\nb", "method": "no\nsuch"}))
     assert "\n" not in line and json.loads(line)["id"] == "a\nb"
+
+
+def initialize(server, version="2025-06-18"):
+    params = {"protocolVersion": version, "capabilities": {}, "clientInfo": {"name": "test", "version": "0"}}
+    return send(server, "initialize", params)
+
+
+def test_initialize_describes_the_server(server):
+    result = initialize(server)["result"]
+    assert result["protocolVersion"] == "2025-06-18"
+    assert result["capabilities"] == {"tools": {}}  # tools only: no resources, prompts or logging
+    assert result["serverInfo"] == {"name": "t2s", "version": "0.1.0"}
+    assert "SQLite database chinook.db" in result["instructions"]
+
+
+@pytest.mark.parametrize("version", PROTOCOL_VERSIONS)
+def test_initialize_accepts_every_version_it_knows(server, version):
+    assert initialize(server, version)["result"]["protocolVersion"] == version
+
+
+@pytest.mark.parametrize("version", ["2099-01-01", "1.0", ""])
+def test_initialize_offers_its_newest_version_when_the_clients_is_unknown(server, version):
+    assert initialize(server, version)["result"]["protocolVersion"] == PROTOCOL_VERSIONS[0]
+
+
+def test_initialize_without_a_protocol_version_is_refused(server):
+    reply = send(server, "initialize", {"capabilities": {}})
+    assert reply["error"]["code"] == INVALID_PARAMS and "protocolVersion" in reply["error"]["message"]
+    assert send(server, "initialize")["error"]["code"] == INVALID_PARAMS  # no params at all

@@ -19,6 +19,12 @@ INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 
 
+# MCP protocol revisions this server can speak, newest first.
+PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+SERVER_NAME = "t2s"
+SERVER_VERSION = "0.1.0"
+
+
 class RpcError(Exception):
     """A failure that goes back to the client as a JSON-RPC error."""
 
@@ -82,6 +88,7 @@ class McpServer:
         self.db = db  # Database (SQLite) or ServerDatabase (Postgres/MySQL)
         self.max_rows = max_rows
         self._methods: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+            "initialize": self._initialize,
             "ping": self._ping,
         }
 
@@ -113,6 +120,26 @@ class McpServer:
             return result_response(request_id, handler(params))
         except RpcError as e:
             return error_response(request_id, e.code, e.message)
+
+    def _initialize(self, params: dict[str, Any]) -> dict[str, Any]:
+        """The handshake: agree on a protocol version and say what this server offers."""
+        requested = params.get("protocolVersion")
+        if not isinstance(requested, str):
+            raise RpcError(INVALID_PARAMS, "Invalid params: 'protocolVersion' must be a string.")
+        # Echo the client's version when we know it; otherwise offer our newest
+        # and let the client decide whether it can go on.
+        version = requested if requested in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0]
+        dialect = getattr(self.db, "dialect_label", "SQLite")
+        return {
+            "protocolVersion": version,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
+            "instructions": (
+                f"Read-only access to the {dialect} database {self.db.label}. "
+                "Call list_tables first, describe_table for the tables you need, "
+                f"then run_query with a single SELECT in the {dialect} dialect. Writes are refused."
+            ),
+        }
 
     def _ping(self, params: dict[str, Any]) -> dict[str, Any]:
         return {}
