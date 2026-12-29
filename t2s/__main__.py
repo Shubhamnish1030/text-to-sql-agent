@@ -22,6 +22,7 @@ import anthropic
 from sqlalchemy.exc import ArgumentError
 
 from .agent import DEFAULT_MAX_TURNS, DEFAULT_MODEL, AgentResult, Step, TextToSQLAgent
+from .cache import CachedDatabase
 from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, QueryResult, format_result
 from .history import append_history, format_entry, read_history
 from .retrieval import suggest_tables
@@ -211,6 +212,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Send the model the tables --suggest-tables would show along with the question, "
         "so it knows where to start on a database with many tables.",
     )
+    p.add_argument(
+        "--cache",
+        action="store_true",
+        help="Reuse the result when the agent runs the same query again within a minute, "
+        "as it does when it submits a query it has just tested.",
+    )
     p.add_argument("--quiet", action="store_true", help="Don't print the agent's tool calls.")
     p.add_argument(
         "--json",
@@ -269,6 +276,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Tables needed to join them: {', '.join(joins)}")
         return 0
 
+    if args.cache:
+        db = CachedDatabase(db)
     agent = TextToSQLAgent(
         db,
         model=args.model,

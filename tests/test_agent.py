@@ -442,3 +442,40 @@ def test_cli_history_file_can_come_from_the_environment(db, monkeypatch, tmp_pat
     replies = [reply(tool_use("t1", "final_answer", sql="SELECT 1", answer="1."))]
     assert _run_cli_with(monkeypatch, replies, "--quiet", "one") == 0
     assert json.loads(log.read_text())["question"] == "one"
+
+
+def _count_real_queries(monkeypatch):
+    """Count how often SQL really reaches SQLite."""
+    from t2s.db import Database
+
+    ran = []
+    real = Database.run_query
+
+    def counting(self, sql, max_rows=200):
+        ran.append(sql)
+        return real(self, sql, max_rows=max_rows)
+
+    monkeypatch.setattr(Database, "run_query", counting)
+    return ran
+
+
+def _test_then_submit(sql):
+    return [
+        reply(tool_use("t1", "run_query", sql=sql)),
+        reply(tool_use("t2", "final_answer", sql=sql, answer="25 genres.")),
+    ]
+
+
+def test_cli_cache_runs_a_tested_and_then_submitted_query_once(db, monkeypatch, capsys):
+    sql = "SELECT COUNT(*) FROM Genre"
+    ran = _count_real_queries(monkeypatch)
+    assert _run_cli_with(monkeypatch, _test_then_submit(sql), "--cache", "how many genres") == 0
+    assert ran == [sql]
+    assert "25 genres." in capsys.readouterr().out
+
+
+def test_cli_without_cache_runs_it_twice(db, monkeypatch):
+    sql = "SELECT COUNT(*) FROM Genre"
+    ran = _count_real_queries(monkeypatch)
+    assert _run_cli_with(monkeypatch, _test_then_submit(sql), "how many genres") == 0
+    assert ran == [sql, sql]

@@ -81,6 +81,7 @@ python -m t2s --effort low "..."             # cheaper/faster
 python -m t2s --max-rows 50 "..."            # cap the rows a query returns (default 200)
 python -m t2s --max-turns 8 "..."            # stop after 8 model calls (default 15)
 python -m t2s --timeout 30 "..."             # let a slow query run for up to 30 seconds (default 5)
+python -m t2s --cache "..."                  # don't re-run a query the agent has just tested
 python -m t2s --json "..." > answer.json     # answer, SQL and rows as JSON, for scripts
 python -m t2s --csv rows.csv "..."           # also save the result rows as a CSV file
 python -m t2s --history asked.jsonl "..."    # keep a log of questions, answers and SQL (or set T2S_HISTORY)
@@ -316,6 +317,7 @@ t2s/
   slack_bot.py  Slack bot (Socket Mode)
   mcp_server.py MCP server (stdio), same tools for other clients
   retrieval.py  picks a question's tables by word matching
+  cache.py      reuses the results of repeated queries
   history.py    log of asked questions (JSON Lines)
   compare.py    execution-accuracy result matching
   __main__.py   CLI
@@ -331,6 +333,7 @@ tests/          offline unit tests
 - **Tools instead of pasting the schema.** Pasting the whole schema into the prompt works for 11 tables but not for 500. Exploring through tools scales and mirrors how analysts work.
 - **`final_answer` tool instead of parsing text.** The final SQL comes back as a structured field, so it can be re-run, shown and evaluated reliably. `strict: true` on every tool guarantees schema-valid arguments.
 - **Errors are data.** Tool failures go back to the model (`is_error: true`) instead of crashing the loop, which is what makes self-correction possible.
+- **Result caching is opt-in.** The agent usually tests a query and then submits the same SQL, which runs it twice. `--cache` (or wrapping the handle in `CachedDatabase`) reuses a result for up to a minute. It is off by default, because a cached answer can be up to a minute behind a live database.
 - **Prompt caching.** Each turn re-sends a growing prefix (tools + system + history), so caching cuts the cost of multi-step questions.
 
 ## Roadmap
