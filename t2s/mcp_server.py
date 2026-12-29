@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import sys
 from typing import Any, Callable, TextIO
 
 from .db import DEFAULT_MAX_ROWS
@@ -188,6 +189,12 @@ class McpServer:
             return result_response(request_id, handler(params))
         except RpcError as e:
             return error_response(request_id, e.code, e.message)
+        except Exception as e:
+            # A bug or a lost database connection must not take the server down:
+            # the client would only see a closed pipe. stderr is the log, stdout
+            # carries nothing but protocol messages.
+            print(f"t2s mcp: {method} failed: {type(e).__name__}: {e}", file=sys.stderr)
+            return error_response(request_id, INTERNAL_ERROR, f"Internal error: {type(e).__name__}: {e}")
 
     def _initialize(self, params: dict[str, Any]) -> dict[str, Any]:
         """The handshake: agree on a protocol version and say what this server offers."""

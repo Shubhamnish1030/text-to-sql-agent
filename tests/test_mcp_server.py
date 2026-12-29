@@ -6,6 +6,7 @@ import json
 import pytest
 
 from t2s.mcp_server import (
+    INTERNAL_ERROR,
     INVALID_PARAMS,
     INVALID_REQUEST,
     METHOD_NOT_FOUND,
@@ -369,3 +370,20 @@ def test_serve_accepts_a_last_line_without_a_newline_and_windows_line_ends(serve
     ping = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"})
     serve(server, io.StringIO(f"{ping}\r\n{ping}"), stdout)
     assert len(stdout.getvalue().splitlines()) == 2
+
+
+def test_an_unexpected_failure_is_an_internal_error_and_the_server_goes_on(server, capsys):
+    def broken(params):
+        raise RuntimeError("connection lost")
+
+    server._methods["tools/list"] = broken
+    reply = send(server, "tools/list", request_id=4)
+    assert reply == {
+        "jsonrpc": "2.0",
+        "id": 4,
+        "error": {"code": INTERNAL_ERROR, "message": "Internal error: RuntimeError: connection lost"},
+    }
+    captured = capsys.readouterr()
+    assert captured.err == "t2s mcp: tools/list failed: RuntimeError: connection lost\n"
+    assert captured.out == ""  # stdout is for protocol messages only
+    assert send(server, "ping")["result"] == {}
