@@ -255,12 +255,12 @@ t2s.db.UnsafeQueryError: Only SELECT (or WITH ... SELECT) queries are allowed.
 
 ## Evaluation
 
-[`evals/questions.json`](evals/questions.json) has 28 questions (easy / medium / hard), each with a reference SQL query. The eval measures **execution accuracy**: does the agent's query return the same data as the reference query? Comparing SQL text would be wrong, because many different queries are equivalent.
+[`evals/questions.json`](evals/questions.json) has 29 questions (easy / medium / hard), each with a reference SQL query. The eval measures **execution accuracy**: does the agent's query return the same data as the reference query? Comparing SQL text would be wrong, because many different queries are equivalent.
 
 The comparison ([`t2s/compare.py`](t2s/compare.py)) ignores row order, rounds floats, and allows extra columns (e.g. the agent returns `genre, track_count` when only `genre` was asked for).
 
 ```bash
-python evals/run_eval.py              # all 28 questions (real API calls)
+python evals/run_eval.py              # all 29 questions (real API calls)
 python evals/run_eval.py --limit 5
 python evals/run_eval.py --level hard # only one level: easy, medium or hard
 python evals/run_eval.py --effort low # compare settings
