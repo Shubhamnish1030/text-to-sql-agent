@@ -293,6 +293,12 @@ class Database:
                 lines.append(f"  - {fk[3]} -> {fk[2]}.{fk[4]}")
         return "\n".join(lines)
 
+    def column_names(self, table: str) -> list[str]:
+        """The names of a table's columns, in the order they were declared."""
+        table = self._require_table(table)
+        q = '"' + table.replace('"', '""') + '"'
+        return [row[1] for row in self.conn.execute(f"PRAGMA table_info({q})").fetchall()]
+
     def sample_rows(self, table: str, limit: int = 3) -> QueryResult:
         """The first few rows of a table. ``limit`` is kept between 1 and 10."""
         table = self._require_table(table)

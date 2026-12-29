@@ -132,6 +132,11 @@ class ServerDatabase:
                     lines.append(f"  - {src} -> {fk['referred_table']}.{dst}")
         return "\n".join(lines)
 
+    def column_names(self, table: str) -> list[str]:
+        """The names of a table's columns, in the order they were declared."""
+        table = self._require_table(table)
+        return [c["name"] for c in self._inspector().get_columns(table, schema=self.schema)]
+
     def sample_rows(self, table: str, limit: int = 3) -> QueryResult:
         """The first few rows of a table. ``limit`` is kept between 1 and 10."""
         table = self._require_table(table)

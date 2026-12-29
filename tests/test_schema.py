@@ -80,3 +80,14 @@ def test_a_missing_file_is_not_created(tmp_path):
     with pytest.raises(FileNotFoundError, match="Database not found"):
         Database(missing)
     assert not missing.exists()
+
+
+def test_column_names_are_in_declared_order(shop):
+    assert shop.column_names("customer") == ["id", "name"]
+    assert shop.column_names("ORDER ITEMS") == ["id", "customer_id", "unit price"]  # case-insensitive, like describe
+    assert shop.column_names("big_spenders") == ["customer_id"]  # a view has columns too
+
+
+def test_column_names_of_an_unknown_table_is_an_error(shop):
+    with pytest.raises(ValueError, match="Unknown table 'orders'. Available: big_spenders, customer, order items"):
+        shop.column_names("orders")

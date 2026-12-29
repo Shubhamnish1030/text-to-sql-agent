@@ -80,3 +80,33 @@ def test_the_server_backend_checks_queries_for_its_own_dialect(monkeypatch):
         finally:
             database.close()
     assert seen == ["mysql", "postgresql"]
+
+
+class FakeInspector:
+    """Stands in for SQLAlchemy's inspector, so schema methods can be tested without a server."""
+
+    def __init__(self):
+        self.asked = []
+
+    def get_columns(self, table, schema=None):
+        self.asked.append(("columns", table, schema))
+        return [{"name": "id", "type": "INTEGER"}, {"name": "customer_id", "type": "INTEGER"}]
+
+
+@pytest.fixture
+def server_db(monkeypatch):
+    database = open_database("postgresql+psycopg://u:p@db.example.com/shop", schema="sales")
+    database._tables = ["customers", "orders"]  # what list_tables would have read from the server
+    inspector = FakeInspector()
+    monkeypatch.setattr(database, "_inspector", lambda: inspector)
+    database.inspector = inspector
+    yield database
+    database.close()
+
+
+def test_server_column_names_come_from_the_inspector(server_db):
+    assert server_db.column_names("Orders") == ["id", "customer_id"]
+    # the real table name and the chosen schema are what the server is asked about
+    assert server_db.inspector.asked == [("columns", "orders", "sales")]
+    with pytest.raises(ValueError, match="Unknown table 'refunds'"):
+        server_db.column_names("refunds")
