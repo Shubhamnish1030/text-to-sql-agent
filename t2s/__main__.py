@@ -23,6 +23,7 @@ from sqlalchemy.exc import ArgumentError
 
 from .agent import DEFAULT_MAX_TURNS, DEFAULT_MODEL, AgentResult, Step, TextToSQLAgent
 from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, QueryResult, format_result
+from .history import append_history
 from .retrieval import suggest_tables
 from .sqldb import open_database
 from .tools import ToolError, execute_tool
@@ -186,6 +187,13 @@ def main(argv: list[str] | None = None) -> int:
         help="Also save the result rows to FILE as CSV (with a single question or --sql).",
     )
     p.add_argument(
+        "--history",
+        metavar="FILE",
+        default=os.environ.get("T2S_HISTORY"),
+        help="Add every question, its answer and its SQL to FILE, one JSON object per line "
+        "(default: $T2S_HISTORY, or no history).",
+    )
+    p.add_argument(
         "--suggest-tables",
         action="store_true",
         help="Show which tables the question is probably about, by matching its words to "
@@ -267,6 +275,8 @@ def main(argv: list[str] | None = None) -> int:
             show(res)
             if args.csv and res.result:
                 _write_csv(args.csv, res.result)
+            if args.history:
+                append_history(args.history, res, db.label)
             return True
         except anthropic.AuthenticationError:
             sys.exit("Authentication failed: check ANTHROPIC_API_KEY (see README).")

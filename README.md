@@ -83,6 +83,7 @@ python -m t2s --max-turns 8 "..."            # stop after 8 model calls (default
 python -m t2s --timeout 30 "..."             # let a slow query run for up to 30 seconds (default 5)
 python -m t2s --json "..." > answer.json     # answer, SQL and rows as JSON, for scripts
 python -m t2s --csv rows.csv "..."           # also save the result rows as a CSV file
+python -m t2s --history asked.jsonl "..."    # keep a log of questions, answers and SQL (or set T2S_HISTORY)
 python -m t2s --tables                       # list the tables; no API key needed
 python -m t2s --describe Album               # one table's columns and keys; no API key needed
 python -m t2s --sql "SELECT ..."             # run your own read-only query; no API key needed
@@ -314,6 +315,7 @@ t2s/
   slack_bot.py  Slack bot (Socket Mode)
   mcp_server.py MCP server (stdio), same tools for other clients
   retrieval.py  picks a question's tables by word matching
+  history.py    log of asked questions (JSON Lines)
   compare.py    execution-accuracy result matching
   __main__.py   CLI
 app.py          Streamlit UI

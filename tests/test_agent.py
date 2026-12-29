@@ -422,3 +422,23 @@ def test_cli_csv_writes_nothing_when_the_agent_has_no_result(db, monkeypatch, tm
     replies = [reply(text("I cannot answer that."), stop="end_turn")]
     assert _run_cli_with(monkeypatch, replies, "--csv", str(out), "what is love") == 0
     assert not out.exists()
+
+
+def test_cli_history_adds_each_question_to_the_file(db, monkeypatch, tmp_path):
+    log = tmp_path / "history.jsonl"
+    for question in ("how many genres", "and again"):
+        replies = [reply(tool_use("t1", "final_answer", sql="SELECT COUNT(*) FROM Genre", answer="25."))]
+        assert _run_cli_with(monkeypatch, replies, "--quiet", "--history", str(log), question) == 0
+
+    entries = [json.loads(line) for line in log.read_text().splitlines()]
+    assert [e["question"] for e in entries] == ["how many genres", "and again"]
+    assert entries[0]["database"] == "chinook.db" and entries[0]["sql"] == "SELECT COUNT(*) FROM Genre"
+    assert entries[0]["rows"] == 1 and entries[0]["model_calls"] == 1
+
+
+def test_cli_history_file_can_come_from_the_environment(db, monkeypatch, tmp_path):
+    log = tmp_path / "from_env.jsonl"
+    monkeypatch.setenv("T2S_HISTORY", str(log))
+    replies = [reply(tool_use("t1", "final_answer", sql="SELECT 1", answer="1."))]
+    assert _run_cli_with(monkeypatch, replies, "--quiet", "one") == 0
+    assert json.loads(log.read_text())["question"] == "one"
