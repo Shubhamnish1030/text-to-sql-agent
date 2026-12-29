@@ -150,7 +150,8 @@ def test_tools_list_offers_the_four_database_tools(server):
     tools = send(server, "tools/list")["result"]["tools"]
     assert [t["name"] for t in tools] == ["list_tables", "describe_table", "sample_rows", "run_query"]
     for tool in tools:
-        assert set(tool) == {"name", "description", "inputSchema"}  # no Claude-API-only keys like "strict"
+        # no Claude-API-only keys like "strict"
+        assert set(tool) <= {"name", "description", "inputSchema", "outputSchema"}
         assert tool["inputSchema"]["type"] == "object"
     assert send(server, "tools/list", {"cursor": "ignored"})["result"] == {"tools": tools}
 
@@ -264,3 +265,63 @@ def test_arguments_that_fit_the_schema_have_no_problem():
     assert argument_problem("list_tables", {}) is None
     # a missing argument is reported by the tool itself, with the same words the agent gets
     assert argument_problem("run_query", {}) is None
+
+
+def test_run_query_returns_the_rows_as_text_and_as_data(server):
+    result = call(server, "run_query", {"sql": "SELECT GenreId, Name FROM Genre ORDER BY GenreId LIMIT 2"})
+    assert result["isError"] is False
+    assert text_of(result).splitlines() == ["GenreId | Name", "1 | Rock", "2 | Jazz", "(2 rows)"]
+    assert result["structuredContent"] == {
+        "columns": ["GenreId", "Name"],
+        "rows": [[1, "Rock"], [2, "Jazz"]],
+        "truncated": False,
+    }
+
+
+@pytest.mark.parametrize("sql, message", [
+    ("DELETE FROM Genre", "Only SELECT (or WITH ... SELECT) queries are allowed."),
+    ("SELECT 1; DROP TABLE Genre", "Only one statement is allowed per query."),
+    ("SELECT '--'; DELETE FROM Track", "Only one statement is allowed per query."),
+    ("WITH x AS (SELECT 1) INSERT INTO Genre SELECT 99, 'x'", "Keyword 'INSERT' is not allowed."),
+])
+def test_writes_are_refused_over_mcp_and_nothing_changes(server, db, sql, message):
+    result = call(server, "run_query", {"sql": sql})
+    assert result["isError"] is True and text_of(result) == f"Error: {message}"
+    assert "structuredContent" not in result
+    assert db.run_query("SELECT COUNT(*) FROM Genre").rows == [(25,)]
+
+
+def test_a_sql_mistake_is_a_tool_error_the_client_can_fix(server):
+    result = call(server, "run_query", {"sql": "SELECT Title FROM Albums"})
+    assert result["isError"] is True and "no such table: Albums" in text_of(result)
+
+
+def test_the_row_cap_applies_to_the_text_and_the_data(db):
+    result = call(McpServer(db, max_rows=5), "run_query", {"sql": "SELECT TrackId FROM Track ORDER BY TrackId"})
+    assert text_of(result).splitlines()[-1] == "(5+ rows, showing first 5)"
+    assert result["structuredContent"]["rows"] == [[1], [2], [3], [4], [5]]
+    assert result["structuredContent"]["truncated"] is True
+
+
+def test_the_data_has_rows_the_text_leaves_out(server):
+    result = call(server, "run_query", {"sql": "SELECT TrackId FROM Track ORDER BY TrackId LIMIT 120"})
+    assert text_of(result).splitlines()[-1] == "(120 rows, showing first 50)"
+    assert len(result["structuredContent"]["rows"]) == 120
+
+
+def test_only_the_tools_that_return_rows_declare_an_output_schema(server):
+    tools = {t["name"]: t for t in send(server, "tools/list")["result"]["tools"]}
+    assert "outputSchema" in tools["run_query"] and "outputSchema" in tools["sample_rows"]
+    assert "outputSchema" not in tools["list_tables"] and "outputSchema" not in tools["describe_table"]
+    assert "structuredContent" not in call(server, "list_tables")
+    sample = call(server, "sample_rows", {"table": "Genre", "limit": 1})["structuredContent"]
+    assert sample == {"columns": ["GenreId", "Name"], "rows": [[1, "Rock"]], "truncated": False}
+
+
+def test_values_json_has_no_type_for_are_sent_as_text(server):
+    # a BLOB comes back from SQLite as bytes, which json.dumps cannot write on its own
+    reply = server.handle_line(json.dumps({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "run_query", "arguments": {"sql": "SELECT x'4142' AS blob"}},
+    }))
+    assert json.loads(reply)["result"]["structuredContent"]["rows"] == [["b'AB'"]]

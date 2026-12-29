@@ -34,6 +34,18 @@ MCP_TOOL_NAMES = ("list_tables", "describe_table", "sample_rows", "run_query")
 
 DEFAULT_SAMPLE_ROWS = 3
 
+# The tools that return rows also return them as data (structuredContent), so a
+# client does not have to parse the text table.
+ROWS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "columns": {"type": "array", "items": {"type": "string"}},
+        "rows": {"type": "array", "items": {"type": "array"}},
+        "truncated": {"type": "boolean", "description": "True if the row cap cut rows off."},
+    },
+    "required": ["columns", "rows", "truncated"],
+}
+
 
 def mcp_tools() -> list[dict[str, Any]]:
     """The database tools in the shape MCP's tools/list wants.
@@ -50,7 +62,10 @@ def mcp_tools() -> list[dict[str, Any]]:
         if name == "sample_rows":
             schema["required"] = ["table"]
             schema["properties"]["limit"]["description"] += f" Default {DEFAULT_SAMPLE_ROWS}."
-        tools.append({"name": name, "description": by_name[name]["description"], "inputSchema": schema})
+        tool = {"name": name, "description": by_name[name]["description"], "inputSchema": schema}
+        if name in ("sample_rows", "run_query"):
+            tool["outputSchema"] = ROWS_SCHEMA
+        tools.append(tool)
     return tools
 
 
@@ -223,7 +238,15 @@ class McpServer:
         if name == "sample_rows":
             arguments = {"limit": DEFAULT_SAMPLE_ROWS, **arguments}
         try:
-            text, _result = execute_tool(self.db, name, arguments, max_rows=self.max_rows)
+            text, result = execute_tool(self.db, name, arguments, max_rows=self.max_rows)
         except ToolError as e:
             return {"content": [{"type": "text", "text": f"Error: {e}"}], "isError": True}
-        return {"content": [{"type": "text", "text": text}], "isError": False}
+        reply: dict[str, Any] = {"content": [{"type": "text", "text": text}], "isError": False}
+        if result is not None:
+            # The text shows the first 50 rows; the data has every row up to the cap.
+            reply["structuredContent"] = {
+                "columns": result.columns,
+                "rows": [list(row) for row in result.rows],
+                "truncated": result.truncated,
+            }
+        return reply
