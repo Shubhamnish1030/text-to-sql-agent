@@ -7,7 +7,9 @@ only, in the same spirit as the hand-written agent loop: every step is visible.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, Callable
+
+from .db import DEFAULT_MAX_ROWS
 
 # JSON-RPC 2.0 error codes
 PARSE_ERROR = -32700       # the text is not JSON
@@ -57,6 +59,9 @@ def parse_message(line: str) -> dict[str, Any]:
     if message.get("jsonrpc") != "2.0":
         raise RpcError(INVALID_REQUEST, "Invalid request: 'jsonrpc' must be \"2.0\".", request_id)
     if "method" in message:
+        if "id" in message and request_id is None:
+            # Plain JSON-RPC puts up with a null id; MCP does not.
+            raise RpcError(INVALID_REQUEST, "Invalid request: 'id' must not be null.")
         if not isinstance(message["method"], str):
             raise RpcError(INVALID_REQUEST, "Invalid request: 'method' must be a string.", request_id)
         if "params" in message and not isinstance(message["params"], (dict, list)):
@@ -64,3 +69,50 @@ def parse_message(line: str) -> dict[str, Any]:
     elif "result" not in message and "error" not in message:
         raise RpcError(INVALID_REQUEST, "Invalid request: a message needs a 'method'.", request_id)
     return message
+
+
+class McpServer:
+    """Answers MCP requests about one database.
+
+    ``handle_line`` takes one line of JSON and returns the line to send back,
+    or None when nothing is to be sent. The server never talks first.
+    """
+
+    def __init__(self, db, max_rows: int = DEFAULT_MAX_ROWS):
+        self.db = db  # Database (SQLite) or ServerDatabase (Postgres/MySQL)
+        self.max_rows = max_rows
+        self._methods: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
+            "ping": self._ping,
+        }
+
+    def handle_line(self, line: str) -> str | None:
+        """Answer one line of input. Bad input gets an error reply, it never raises."""
+        try:
+            reply = self.handle(parse_message(line))
+        except RpcError as e:
+            reply = error_response(e.request_id, e.code, e.message)
+        if reply is None:
+            return None
+        # default=str covers values JSON has no type for (dates, decimals, bytes).
+        return json.dumps(reply, default=str)
+
+    def handle(self, message: dict[str, Any]) -> dict[str, Any] | None:
+        """Answer one parsed message. Returns None for notifications and responses."""
+        if "method" not in message:
+            return None  # a response; this server sends no requests, so there is nothing to match it to
+        if "id" not in message:
+            return None  # a notification never gets a reply, not even an error
+        request_id, method = message["id"], message["method"]
+        handler = self._methods.get(method)
+        if handler is None:
+            return error_response(request_id, METHOD_NOT_FOUND, f"Method not found: {method}")
+        params = message.get("params", {})
+        if not isinstance(params, dict):
+            return error_response(request_id, INVALID_PARAMS, "Invalid params: 'params' must be an object.")
+        try:
+            return result_response(request_id, handler(params))
+        except RpcError as e:
+            return error_response(request_id, e.code, e.message)
+
+    def _ping(self, params: dict[str, Any]) -> dict[str, Any]:
+        return {}

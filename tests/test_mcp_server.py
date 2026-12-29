@@ -5,8 +5,11 @@ import json
 import pytest
 
 from t2s.mcp_server import (
+    INVALID_PARAMS,
     INVALID_REQUEST,
+    METHOD_NOT_FOUND,
     PARSE_ERROR,
+    McpServer,
     RpcError,
     error_response,
     parse_message,
@@ -43,6 +46,7 @@ def test_text_that_is_not_json_is_a_parse_error(line):
     ('{"jsonrpc": "2.0", "id": 7, "method": "ping", "params": "x"}', "'params' must be an object or an array", 7),
     ('{"jsonrpc": "2.0", "id": [1], "method": "ping"}', "'id' must be a string or a number", None),
     ('{"jsonrpc": "2.0", "id": true, "method": "ping"}', "'id' must be a string or a number", None),
+    ('{"jsonrpc": "2.0", "id": null, "method": "ping"}', "'id' must not be null", None),
 ])
 def test_json_that_is_not_a_json_rpc_message_is_an_invalid_request(line, problem, request_id):
     with pytest.raises(RpcError) as error:
@@ -60,3 +64,50 @@ def test_responses_have_the_json_rpc_shape():
         "error": {"code": -32601, "message": "Method not found: nope"},
     }
     json.dumps(error_response(None, PARSE_ERROR, "Parse error"))  # null id is allowed for errors
+
+
+def send(server, method, params=None, request_id=1):
+    """Send one request through handle_line, the way a client would, and decode the reply."""
+    message = {"jsonrpc": "2.0", "id": request_id, "method": method}
+    if params is not None:
+        message["params"] = params
+    return json.loads(server.handle_line(json.dumps(message)))
+
+
+@pytest.fixture
+def server(db):
+    return McpServer(db)
+
+
+def test_ping_is_answered_with_an_empty_result(server):
+    assert send(server, "ping", request_id="abc") == {"jsonrpc": "2.0", "id": "abc", "result": {}}
+
+
+def test_an_unknown_method_is_an_error_with_the_same_id(server):
+    reply = send(server, "resources/list", request_id=9)
+    assert reply["id"] == 9 and "result" not in reply
+    assert reply["error"] == {"code": METHOD_NOT_FOUND, "message": "Method not found: resources/list"}
+
+
+def test_notifications_and_responses_get_no_reply(server):
+    assert server.handle_line('{"jsonrpc": "2.0", "method": "notifications/initialized"}') is None
+    assert server.handle_line('{"jsonrpc": "2.0", "method": "notifications/made_up"}') is None
+    assert server.handle_line('{"jsonrpc": "2.0", "id": 1, "result": {}}') is None
+
+
+def test_bad_input_gets_an_error_reply_instead_of_an_exception(server):
+    reply = json.loads(server.handle_line("{not json"))
+    assert reply["id"] is None and reply["error"]["code"] == PARSE_ERROR
+    reply = json.loads(server.handle_line('{"jsonrpc": "2.0", "id": 5, "method": 7}'))
+    assert reply["id"] == 5 and reply["error"]["code"] == INVALID_REQUEST
+
+
+def test_params_given_as_a_list_are_refused(server):
+    reply = send(server, "ping", params=[1, 2])
+    assert reply["error"] == {"code": INVALID_PARAMS, "message": "Invalid params: 'params' must be an object."}
+
+
+def test_a_reply_is_always_a_single_line(server):
+    # stdio messages are separated by newlines, so a reply must not contain one
+    line = server.handle_line(json.dumps({"jsonrpc": "2.0", "id": "a\nb", "method": "no\nsuch"}))
+    assert "\n" not in line and json.loads(line)["id"] == "a\nb"
