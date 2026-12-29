@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
-from typing import Any, Callable
+from typing import Any, Callable, TextIO
 
 from .db import DEFAULT_MAX_ROWS
 from .tools import TOOLS, ToolError, execute_tool
@@ -250,3 +250,19 @@ class McpServer:
                 "truncated": result.truncated,
             }
         return reply
+
+
+def serve(server: McpServer, stdin: TextIO, stdout: TextIO) -> None:
+    """Answer requests from ``stdin`` on ``stdout`` until the input ends.
+
+    This is MCP's stdio transport: one JSON message per line, in both
+    directions. Every reply is flushed at once, because the client is waiting
+    for it on a pipe.
+    """
+    for line in stdin:
+        if not line.strip():
+            continue  # a blank line between messages is not a message
+        reply = server.handle_line(line)
+        if reply is not None:
+            stdout.write(reply + "\n")
+            stdout.flush()

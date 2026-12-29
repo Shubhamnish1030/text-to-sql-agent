@@ -1,5 +1,6 @@
 """MCP server tests -- no network, no API key and no MCP client library needed."""
 
+import io
 import json
 
 import pytest
@@ -17,6 +18,7 @@ from t2s.mcp_server import (
     mcp_tools,
     parse_message,
     result_response,
+    serve,
 )
 from t2s.tools import TOOLS
 
@@ -325,3 +327,45 @@ def test_values_json_has_no_type_for_are_sent_as_text(server):
         "params": {"name": "run_query", "arguments": {"sql": "SELECT x'4142' AS blob"}},
     }))
     assert json.loads(reply)["result"]["structuredContent"]["rows"] == [["b'AB'"]]
+
+
+def test_serve_answers_each_line_until_the_input_ends(server):
+    lines = [
+        json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}),
+        json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}),  # no reply to this one
+        "",                                                                    # nor to a blank line
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_tables"}}),
+        "{broken",
+        json.dumps({"jsonrpc": "2.0", "id": 3, "method": "ping"}),
+    ]
+    stdout = io.StringIO()
+    serve(server, io.StringIO("\n".join(lines) + "\n"), stdout)
+
+    replies = [json.loads(line) for line in stdout.getvalue().splitlines()]
+    assert [r["id"] for r in replies] == [1, 2, None, 3]
+    assert replies[0]["result"]["serverInfo"]["name"] == "t2s"
+    assert "Album" in replies[1]["result"]["content"][0]["text"]
+    assert replies[2]["error"]["code"] == PARSE_ERROR  # a broken line does not stop the server
+    assert replies[3]["result"] == {}
+    assert stdout.getvalue().endswith("\n")
+
+
+def test_serve_flushes_every_reply(server):
+    class CountingOut(io.StringIO):
+        flushes = 0
+
+        def flush(self):
+            self.flushes += 1
+            super().flush()
+
+    stdout = CountingOut()
+    ping = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"})
+    serve(server, io.StringIO(f"{ping}\n{ping}\n"), stdout)
+    assert stdout.flushes == 2
+
+
+def test_serve_accepts_a_last_line_without_a_newline_and_windows_line_ends(server):
+    stdout = io.StringIO()
+    ping = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"})
+    serve(server, io.StringIO(f"{ping}\r\n{ping}"), stdout)
+    assert len(stdout.getvalue().splitlines()) == 2
