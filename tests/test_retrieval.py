@@ -2,7 +2,7 @@
 
 import pytest
 
-from t2s.retrieval import singular, words
+from t2s.retrieval import score_tables, singular, words
 
 
 @pytest.mark.parametrize("name, expected", [
@@ -52,3 +52,51 @@ def test_singular(plural, expected):
 def test_singular_and_plural_forms_of_a_name_meet():
     assert words("employees") == words("Employee") == ["employee"]
     assert words("playlists tracks") == words("PlaylistTrack")
+
+
+SHOP = {
+    "customers": ["id", "name", "country", "signup_date"],
+    "orders": ["id", "customer_id", "order_date", "total"],
+    "order_items": ["id", "order_id", "product_id", "quantity", "unit_price"],
+    "products": ["id", "name", "category", "price"],
+    "audit_log": ["id", "happened_at", "actor", "action"],
+}
+
+
+def test_a_table_named_in_the_question_comes_first():
+    assert score_tables("How many customers signed up?", SHOP)[0] == ("customers", 3.0)
+    assert [t for t, _ in score_tables("list the products", SHOP)] == ["products", "order_items"]
+
+
+def test_a_column_named_in_the_question_counts_for_less_than_a_table_name():
+    ranked = dict(score_tables("total per country", SHOP))
+    assert ranked == {"customers": 1.0, "orders": 1.0}
+    ranked = dict(score_tables("orders by country", SHOP))
+    # orders is named; customers only has the column; order_items is half named
+    assert ranked == {"orders": 3.0, "order_items": 1.5, "customers": 1.0}
+
+
+def test_a_table_scores_for_the_share_of_its_name_that_is_mentioned():
+    ranked = score_tables("quantity of order items", SHOP)
+    assert ranked[0] == ("order_items", 4.0)  # the whole name, plus the quantity column
+    assert ("orders", 3.0) in ranked
+
+
+def test_tables_that_share_no_word_are_left_out():
+    assert score_tables("what is the weather like today?", SHOP) == []
+    assert score_tables("", SHOP) == []
+    assert "audit_log" not in dict(score_tables("customers and their orders", SHOP))
+
+
+def test_id_columns_do_not_make_every_table_match():
+    assert score_tables("show me the id", SHOP) == []
+
+
+def test_ties_come_out_in_alphabetical_order():
+    schema = {"zebra": ["name"], "Apple": ["name"], "mango": ["name"]}
+    assert score_tables("name", schema) == [("Apple", 1.0), ("mango", 1.0), ("zebra", 1.0)]
+
+
+def test_singular_and_plural_do_not_matter():
+    assert score_tables("customer", SHOP)[0][0] == "customers"
+    assert score_tables("ORDER ITEMS", SHOP)[0][0] == "order_items"

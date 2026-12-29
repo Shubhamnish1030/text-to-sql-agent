@@ -48,3 +48,31 @@ def words(text: str) -> list[str]:
     """
     found = [singular(match.group(0).lower()) for match in _WORD.finditer(text)]
     return [word for word in found if word not in STOPWORDS]
+
+
+TABLE_NAME_WEIGHT = 3.0   # the question names the table itself
+COLUMN_NAME_WEIGHT = 1.0  # the question names one of its columns
+
+
+def score_tables(question: str, schema: dict[str, list[str]]) -> list[tuple[str, float]]:
+    """Rank tables by the words they share with the question, best first.
+
+    ``schema`` maps each table name to its column names. A table scores for
+    the share of its own name the question mentions ("invoice" is all of
+    Invoice but half of InvoiceLine) and, less, for each question word found in
+    its column names. Tables that share nothing are left out, and ties are
+    in alphabetical order so the result is the same on every run.
+    """
+    asked = set(words(question))
+    scored = []
+    for table, columns in schema.items():
+        table_words = set(words(table))
+        # A word of the table's own name is not counted again for TrackId or track_name,
+        # and "id" is in nearly every table, so it tells them apart no better than "the".
+        column_words = {word for column in columns for word in words(column)} - table_words - {"id"}
+        score = COLUMN_NAME_WEIGHT * len(asked & column_words)
+        if table_words:
+            score += TABLE_NAME_WEIGHT * len(asked & table_words) / len(table_words)
+        if score > 0:
+            scored.append((table, score))
+    return sorted(scored, key=lambda item: (-item[1], item[0].lower()))
