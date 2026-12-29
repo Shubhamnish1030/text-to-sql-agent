@@ -24,5 +24,6 @@
   {"id": "q23", "level": "medium", "question": "Which billing countries have more than 30 invoices? Show the country and its number of invoices.", "gold_sql": "SELECT BillingCountry, COUNT(*) FROM Invoice GROUP BY BillingCountry HAVING COUNT(*) > 30"},
   {"id": "q24", "level": "medium", "question": "How many tracks are longer than the average track length?", "gold_sql": "SELECT COUNT(*) FROM Track WHERE Milliseconds > (SELECT AVG(Milliseconds) FROM Track)"},
   {"id": "q25", "level": "hard", "question": "How many albums have more than 20 tracks?", "gold_sql": "SELECT COUNT(*) FROM (SELECT AlbumId FROM Track GROUP BY AlbumId HAVING COUNT(*) > 20) AS big_albums"},
-  {"id": "q26", "level": "easy", "question": "How many customers have no company listed?", "gold_sql": "SELECT COUNT(*) FROM Customer WHERE Company IS NULL"}
+  {"id": "q26", "level": "easy", "question": "How many customers have no company listed?", "gold_sql": "SELECT COUNT(*) FROM Customer WHERE Company IS NULL"},
+  {"id": "q27", "level": "medium", "question": "What percentage of all tracks belong to the Rock genre? Round to 1 decimal.", "gold_sql": "SELECT ROUND(100.0 * SUM(CASE WHEN g.Name = 'Rock' THEN 1 ELSE 0 END) / COUNT(*), 1) FROM Track t JOIN Genre g ON g.GenreId = t.GenreId"}
 ]
