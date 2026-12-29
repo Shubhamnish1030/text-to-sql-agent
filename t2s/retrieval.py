@@ -156,3 +156,14 @@ def suggest_tables(db, question: str, limit: int = 5) -> tuple[list[str], list[s
     matched = relevant_tables(db, question, limit=limit)
     joins = join_tables(matched, read_links(db)) if len(matched) > 1 else []
     return matched, joins
+
+
+def table_hint(db, question: str, limit: int = 5) -> str:
+    """One sentence for the model about where to start, or "" when nothing matches."""
+    matched, joins = suggest_tables(db, question, limit=limit)
+    if not matched:
+        return ""
+    hint = f"Hint from matching the question's words to the schema (a guess, it can be wrong or incomplete): start with {', '.join(matched)}"
+    if joins:
+        hint += f"; {', '.join(joins)} may be needed to join them"
+    return hint + "."

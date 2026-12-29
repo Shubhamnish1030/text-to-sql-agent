@@ -156,6 +156,12 @@ def main(argv: list[str] | None = None) -> int:
         help="Show which tables the question is probably about, by matching its words to "
         "table and column names, and exit (no API key needed).",
     )
+    p.add_argument(
+        "--hint-tables",
+        action="store_true",
+        help="Send the model the tables --suggest-tables would show along with the question, "
+        "so it knows where to start on a database with many tables.",
+    )
     p.add_argument("--quiet", action="store_true", help="Don't print the agent's tool calls.")
     p.add_argument(
         "--json",
@@ -190,7 +196,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     agent = TextToSQLAgent(
-        db, model=args.model, effort=args.effort, max_turns=args.max_turns, max_rows=args.max_rows
+        db,
+        model=args.model,
+        effort=args.effort,
+        max_turns=args.max_turns,
+        max_rows=args.max_rows,
+        hint_tables=args.hint_tables,
     )
     on_step = None if args.quiet else _print_step
     show = _print_json if args.json else _print_result

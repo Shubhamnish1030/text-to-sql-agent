@@ -371,3 +371,38 @@ def test_cli_rejects_a_bad_max_turns(value, capsys):
         main(["--max-turns", value, "a question"])
     assert exit_info.value.code == 2
     assert "--max-turns" in capsys.readouterr().err
+
+
+def _first_message(client):
+    return client.requests[0]["messages"][0]["content"]
+
+
+def test_hint_tables_adds_the_suggested_tables_to_the_question(db):
+    answer = reply(tool_use("t1", "final_answer", sql="SELECT 1", answer="ok"))
+    client = FakeClient([answer])
+    res = TextToSQLAgent(db, client=client, hint_tables=True).ask("playlists and artists")
+
+    assert _first_message(client) == (
+        "playlists and artists\n\n"
+        "Hint from matching the question's words to the schema (a guess, it can be wrong or incomplete): "
+        "start with Artist, Playlist, PlaylistTrack, Album; Track may be needed to join them."
+    )
+    assert res.question == "playlists and artists"  # the result keeps the question as it was asked
+
+
+def test_no_hint_is_sent_by_default_or_when_nothing_matches(db):
+    answer = reply(tool_use("t1", "final_answer", sql="SELECT 1", answer="ok"))
+    client = FakeClient([answer])
+    TextToSQLAgent(db, client=client).ask("playlists and artists")
+    assert _first_message(client) == "playlists and artists"
+
+    client = FakeClient([answer])
+    TextToSQLAgent(db, client=client, hint_tables=True).ask("How many songs are there?")
+    assert _first_message(client) == "How many songs are there?"
+
+
+def test_cli_hint_tables_turns_the_hint_on(db, monkeypatch, capsys):
+    client = FakeClient([reply(tool_use("t1", "final_answer", sql="SELECT 1", answer="ok"))])
+    monkeypatch.setattr(cli, "TextToSQLAgent", lambda db, **kw: TextToSQLAgent(db, client=client, **kw))
+    assert main(["--db", str(DB_PATH), "--hint-tables", "How many genres are there?"]) == 0
+    assert _first_message(client).endswith("start with Genre, Track.")

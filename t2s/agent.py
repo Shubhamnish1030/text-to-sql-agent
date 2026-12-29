@@ -13,6 +13,7 @@ from typing import Any, Callable
 import anthropic
 
 from .db import DEFAULT_MAX_ROWS, QueryResult
+from .retrieval import table_hint
 from .tools import TOOLS, ToolError, describe_call, execute_tool
 
 DEFAULT_MODEL = "claude-opus-5-5"
@@ -82,7 +83,9 @@ class TextToSQLAgent:
 
     ``max_turns`` limits the model calls per question and ``max_rows`` limits
     the rows a query may return. Pass ``client`` to use your own Anthropic
-    client (the tests pass a fake one).
+    client (the tests pass a fake one). With ``hint_tables`` the question is
+    sent with a note on which tables its words point to (see ``retrieval.py``),
+    which saves exploring on a database with many tables.
     """
 
     def __init__(
@@ -93,6 +96,7 @@ class TextToSQLAgent:
         effort: str = "medium",
         max_turns: int = DEFAULT_MAX_TURNS,
         max_rows: int = DEFAULT_MAX_ROWS,
+        hint_tables: bool = False,
     ):
         self.db = db
         self.client = client or anthropic.Anthropic()
@@ -100,6 +104,7 @@ class TextToSQLAgent:
         self.effort = effort
         self.max_turns = max_turns
         self.max_rows = max_rows
+        self.hint_tables = hint_tables
         self.system = system_prompt(getattr(db, "dialect_label", "SQLite"))
 
     def _call_model(self, messages: list[dict[str, Any]]):
@@ -124,7 +129,12 @@ class TextToSQLAgent:
         conversation: nothing is remembered from earlier questions.
         """
         out = AgentResult(question=question, answer="")
-        messages: list[dict[str, Any]] = [{"role": "user", "content": question}]
+        first_message = question
+        if self.hint_tables:
+            hint = table_hint(self.db, question)
+            if hint:
+                first_message = f"{question}\n\n{hint}"
+        messages: list[dict[str, Any]] = [{"role": "user", "content": first_message}]
         last_ok: tuple[str, QueryResult] | None = None  # fallback if final_answer never comes
 
         for _ in range(self.max_turns):
