@@ -1,5 +1,6 @@
 """Tests for the CLI options that never call the model."""
 
+import csv
 import json
 
 import pytest
@@ -94,3 +95,42 @@ def test_sql_cannot_be_combined_with_a_question(db, capsys):
         run("--sql", "SELECT 1", "how", "many", "genres")
     assert exit_info.value.code == 2
     assert "cannot be combined with a question" in capsys.readouterr().err
+
+
+def test_csv_saves_the_rows_of_a_sql_query(db, tmp_path, capsys):
+    out = tmp_path / "genres.csv"
+    assert run("--sql", "SELECT GenreId, Name FROM Genre ORDER BY GenreId LIMIT 3", "--csv", str(out)) == 0
+    assert out.read_text(encoding="utf-8").splitlines() == ["GenreId,Name", "1,Rock", "2,Jazz", "3,Metal"]
+    captured = capsys.readouterr()
+    assert captured.err == f"Wrote 3 rows to {out}\n"
+    assert captured.out.splitlines()[0] == "GenreId | Name"  # the table is still printed
+
+
+def test_csv_quotes_commas_and_leaves_null_empty(db, tmp_path):
+    out = tmp_path / "odd.csv"
+    assert run("--sql", "SELECT 'a,b' AS x, NULL AS y, 'say \"hi\"' AS z, 1.5 AS n", "--csv", str(out)) == 0
+    with open(out, newline="", encoding="utf-8") as f:
+        assert list(csv.reader(f)) == [["x", "y", "z", "n"], ["a,b", "", 'say "hi"', "1.5"]]
+
+
+def test_csv_says_when_the_row_cap_cut_the_result(db, tmp_path, capsys):
+    out = tmp_path / "tracks.csv"
+    assert run("--sql", "SELECT TrackId FROM Track", "--max-rows", "5", "--csv", str(out)) == 0
+    assert len(out.read_text().splitlines()) == 1 + 5
+    assert capsys.readouterr().err == (
+        f"Wrote 5 rows to {out} (the row cap cut the result off; raise --max-rows for more)\n"
+    )
+
+
+def test_csv_is_not_written_when_the_query_is_refused(db, tmp_path):
+    out = tmp_path / "never.csv"
+    with pytest.raises(SystemExit):
+        run("--sql", "DELETE FROM Genre", "--csv", str(out))
+    assert not out.exists()
+
+
+def test_csv_needs_a_question_or_sql(db, tmp_path, capsys):
+    with pytest.raises(SystemExit) as exit_info:
+        run("--csv", str(tmp_path / "x.csv"))
+    assert exit_info.value.code == 2
+    assert "--csv needs a question or --sql" in capsys.readouterr().err

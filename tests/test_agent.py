@@ -406,3 +406,19 @@ def test_cli_hint_tables_turns_the_hint_on(db, monkeypatch, capsys):
     monkeypatch.setattr(cli, "TextToSQLAgent", lambda db, **kw: TextToSQLAgent(db, client=client, **kw))
     assert main(["--db", str(DB_PATH), "--hint-tables", "How many genres are there?"]) == 0
     assert _first_message(client).endswith("start with Genre, Track.")
+
+
+def test_cli_csv_saves_the_rows_of_the_agents_answer(db, monkeypatch, tmp_path, capsys):
+    out = tmp_path / "answer.csv"
+    sql = "SELECT Name, GenreId FROM Genre ORDER BY GenreId LIMIT 2"
+    replies = [reply(tool_use("t1", "final_answer", sql=sql, answer="Rock and Jazz."))]
+    assert _run_cli_with(monkeypatch, replies, "--csv", str(out), "first two genres") == 0
+    assert out.read_text(encoding="utf-8").splitlines() == ["Name,GenreId", "Rock,1", "Jazz,2"]
+    assert f"Wrote 2 rows to {out}" in capsys.readouterr().err
+
+
+def test_cli_csv_writes_nothing_when_the_agent_has_no_result(db, monkeypatch, tmp_path):
+    out = tmp_path / "answer.csv"
+    replies = [reply(text("I cannot answer that."), stop="end_turn")]
+    assert _run_cli_with(monkeypatch, replies, "--csv", str(out), "what is love") == 0
+    assert not out.exists()

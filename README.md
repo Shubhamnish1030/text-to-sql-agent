@@ -82,6 +82,7 @@ python -m t2s --max-rows 50 "..."            # cap the rows a query returns (def
 python -m t2s --max-turns 8 "..."            # stop after 8 model calls (default 15)
 python -m t2s --timeout 30 "..."             # let a slow query run for up to 30 seconds (default 5)
 python -m t2s --json "..." > answer.json     # answer, SQL and rows as JSON, for scripts
+python -m t2s --csv rows.csv "..."           # also save the result rows as a CSV file
 python -m t2s --tables                       # list the tables; no API key needed
 python -m t2s --describe Album               # one table's columns and keys; no API key needed
 python -m t2s --sql "SELECT ..."             # run your own read-only query; no API key needed

@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import sys
@@ -75,6 +76,17 @@ def _rows_as_dict(sql: str, result: QueryResult) -> dict:
         "rows": [list(row) for row in result.rows],
         "truncated": result.truncated,
     }
+
+
+def _write_csv(path: str, result: QueryResult) -> None:
+    """Save a result as a CSV file with a header row. NULL becomes an empty cell."""
+    # newline="" lets the csv module write the line ends itself, as its documentation asks.
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        writer.writerow(result.columns)
+        writer.writerows(result.rows)
+    note = " (the row cap cut the result off; raise --max-rows for more)" if result.truncated else ""
+    print(f"Wrote {len(result.rows)} rows to {path}{note}", file=sys.stderr)
 
 
 def _print_json(res: AgentResult) -> None:
@@ -169,6 +181,11 @@ def main(argv: list[str] | None = None) -> int:
         "checks as the agent's queries (no API key needed).",
     )
     p.add_argument(
+        "--csv",
+        metavar="FILE",
+        help="Also save the result rows to FILE as CSV (with a single question or --sql).",
+    )
+    p.add_argument(
         "--suggest-tables",
         action="store_true",
         help="Show which tables the question is probably about, by matching its words to "
@@ -187,6 +204,9 @@ def main(argv: list[str] | None = None) -> int:
         help="Print the answer, SQL and result rows as JSON on stdout (tool calls still go to stderr).",
     )
     args = p.parse_args(argv)
+    if args.csv and not args.question and args.sql is None:
+        # In interactive mode every answer would overwrite the file of the one before.
+        p.error("--csv needs a question or --sql")
 
     db = open_or_exit(args.db, timeout_s=args.timeout, schema=args.schema)
 
@@ -213,6 +233,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             # Nobody is paying for these tokens, so every row up to the cap is shown.
             print(format_result(result, max_display=args.max_rows))
+        if args.csv:
+            _write_csv(args.csv, result)
         return 0
 
     if args.suggest_tables:
@@ -241,7 +263,10 @@ def main(argv: list[str] | None = None) -> int:
     def ask(q: str) -> bool:
         """Answer one question and print it. Returns False if the API call failed."""
         try:
-            show(agent.ask(q, on_step=on_step))
+            res = agent.ask(q, on_step=on_step)
+            show(res)
+            if args.csv and res.result:
+                _write_csv(args.csv, res.result)
             return True
         except anthropic.AuthenticationError:
             sys.exit("Authentication failed: check ANTHROPIC_API_KEY (see README).")
