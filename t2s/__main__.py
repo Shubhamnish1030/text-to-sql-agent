@@ -5,6 +5,7 @@
     python -m t2s --json "Which genre has the most tracks?"   # machine-readable
     python -m t2s --tables   # list the tables, without calling the model
     python -m t2s --describe Track   # one table's columns and keys, also without the model
+    python -m t2s --suggest-tables "Which artists have the most tracks?"   # where to look, by word matching
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from sqlalchemy.exc import ArgumentError
 
 from .agent import DEFAULT_MAX_TURNS, DEFAULT_MODEL, AgentResult, Step, TextToSQLAgent
 from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S, format_result
+from .retrieval import suggest_tables
 from .sqldb import open_database
 
 DEFAULT_DB = Path(__file__).resolve().parent.parent / "data" / "chinook.db"
@@ -148,6 +150,12 @@ def main(argv: list[str] | None = None) -> int:
         metavar="TABLE",
         help="Show one table's columns, keys and row count and exit (no API key needed).",
     )
+    p.add_argument(
+        "--suggest-tables",
+        action="store_true",
+        help="Show which tables the question is probably about, by matching its words to "
+        "table and column names, and exit (no API key needed).",
+    )
     p.add_argument("--quiet", action="store_true", help="Don't print the agent's tool calls.")
     p.add_argument(
         "--json",
@@ -167,6 +175,18 @@ def main(argv: list[str] | None = None) -> int:
             print(db.describe_table(args.describe))
         except ValueError as e:  # unknown table: the message lists the real ones
             sys.exit(str(e))
+        return 0
+
+    if args.suggest_tables:
+        if not args.question:
+            p.error("--suggest-tables needs a question")
+        matched, joins = suggest_tables(db, " ".join(args.question))
+        if not matched:
+            print("No table or column name shares a word with the question.")
+            return 0
+        print(f"Tables that match the question: {', '.join(matched)}")
+        if joins:
+            print(f"Tables needed to join them: {', '.join(joins)}")
         return 0
 
     agent = TextToSQLAgent(

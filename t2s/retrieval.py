@@ -149,3 +149,10 @@ def join_tables(tables: list[str], links: dict[str, set[str]], max_between: int 
                 if table not in tables and table not in extra:
                     extra.append(table)
     return extra
+
+
+def suggest_tables(db, question: str, limit: int = 5) -> tuple[list[str], list[str]]:
+    """Where to look for a question: (tables that match its words, tables needed to join those)."""
+    matched = relevant_tables(db, question, limit=limit)
+    joins = join_tables(matched, read_links(db)) if len(matched) > 1 else []
+    return matched, joins
