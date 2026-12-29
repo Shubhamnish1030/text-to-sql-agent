@@ -148,6 +148,37 @@ def test_hash_is_not_a_comment_outside_mysql():
         check_read_only("SELECT 5 # 3; DELETE FROM Track")
 
 
+@pytest.mark.parametrize("sql", [
+    # MySQL reads --1 as "minus minus 1", so the rest of the line is still SQL
+    "SELECT 1 --1 INTO OUTFILE '/tmp/x'",
+    "SELECT 1 --1; DELETE FROM Track",
+    "SELECT 1 --LOAD_FILE('/etc/passwd')",
+    "SELECT 1 --\u00a01 INTO OUTFILE '/tmp/x'",    # a no-break space may or may not count as a space
+])
+def test_mysql_double_dash_without_a_space_is_not_a_comment(sql):
+    with pytest.raises(UnsafeQueryError):
+        check_read_only(sql, "mysql")
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT Name -- delete; update\nFROM Genre",
+    "SELECT Name --\tdelete\nFROM Genre",
+    "SELECT Name --\nFROM Genre",
+    "SELECT 1 --",
+    "SELECT 5 --3 AS eight",                        # arithmetic, and nothing unsafe in it
+])
+def test_mysql_double_dash_comments_and_arithmetic_are_allowed(sql):
+    assert check_read_only(sql, "mysql")
+
+
+def test_double_dash_always_starts_a_comment_outside_mysql():
+    for dialect in ("sqlite", "postgresql"):
+        assert check_read_only("SELECT 1 --1 delete; update", dialect)
+        # the comment ends with the line, so the next line is SQL again
+        with pytest.raises(UnsafeQueryError, match="Only one statement"):
+            check_read_only("SELECT 1 --'\n; DELETE FROM Track; --'", dialect)
+
+
 def test_a_backslash_is_plain_text_in_sqlite_strings(db):
     # the string is the single character \, and the query really runs
     assert db.run_query(r"SELECT '\' AS s, 'drop; it' AS note").rows == [("\\", "drop; it")]

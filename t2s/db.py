@@ -63,6 +63,26 @@ def _closing_quote(sql: str, start: int, backslash: bool = False) -> int:
     return -1
 
 
+def _starts_dash_comment(sql: str, i: int, dialect: str) -> bool:
+    """True if a ``--`` comment starts at ``i``.
+
+    MySQL only takes ``--`` as a comment when a space or a control character
+    (or the end of the query) follows. ``1 --1`` is arithmetic there, and what
+    comes after it on the line still runs.
+    """
+    if not sql.startswith("--", i):
+        return False
+    if dialect not in _MYSQL_DIALECTS:
+        return True
+    after = sql[i + 2 : i + 3]
+    if after == "" or after in " \t\n\v\f\r" or ord(after) < 32 or ord(after) == 127:
+        return True
+    if ord(after) > 127:
+        # Whether a byte outside ASCII counts as a space depends on the connection's character set.
+        raise UnsafeQueryError("Put a space after '--' to start a comment.")
+    return False
+
+
 def _strip_comments_and_literals(sql: str, dialect: str = "sqlite", backslash: bool = False) -> str:
     """Remove comments and blank out string literals, so the checks only see real SQL.
 
@@ -74,13 +94,13 @@ def _strip_comments_and_literals(sql: str, dialect: str = "sqlite", backslash: b
 
     ``dialect`` matters because the databases do not agree on what quotes a
     name or starts a comment: ``[name]`` is a name in SQLite only, and ``#``
-    starts a comment in MySQL only. ``backslash`` reads ``\\'`` inside a
+    starts a comment in MySQL only, where ``--`` needs a space after it. ``backslash`` reads ``\\'`` inside a
     string as an escaped quote instead of the end of the string.
     """
     out = []
     i = 0
     while i < len(sql):
-        if sql.startswith("--", i) or (sql[i] == "#" and dialect in _MYSQL_DIALECTS):
+        if _starts_dash_comment(sql, i, dialect) or (sql[i] == "#" and dialect in _MYSQL_DIALECTS):
             # '#' starts a comment in MySQL only (it is an operator in PostgreSQL).
             end = sql.find("\n", i)
             if end == -1:
