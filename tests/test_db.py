@@ -95,6 +95,40 @@ def test_brackets_are_not_quotes_outside_sqlite():
         check_read_only("SELECT (ARRAY['a'])[1]; DELETE FROM Track", "postgresql")
 
 
+@pytest.mark.parametrize("sql", [
+    # MySQL reads \' as a quote inside the string, so the string ends at the third quote
+    r"SELECT '\'' INTO OUTFILE '/tmp/x' -- '",
+    r"SELECT '\''; DELETE FROM Track; -- '",
+    r"SELECT 'a\\\'', LOAD_FILE('/etc/passwd') -- '",
+    r'SELECT "\""; DELETE FROM Track; -- "',
+    # with NO_BACKSLASH_ESCAPES the backslash is plain text and the string ends at the second quote
+    r"SELECT 'a\'; DELETE FROM Track; -- '",
+    r"SELECT 'a\' INTO OUTFILE '/tmp/x'",
+])
+@pytest.mark.parametrize("dialect", ["mysql", "mariadb"])
+def test_mysql_backslash_escapes_cannot_hide_sql(sql, dialect):
+    with pytest.raises(UnsafeQueryError):
+        check_read_only(sql, dialect)
+
+
+@pytest.mark.parametrize("sql", [
+    r"SELECT 'it\'s' AS s",
+    r"SELECT Name FROM Artist WHERE Name = 'Guns N\' Roses'",
+    r"SELECT 'C:\\temp\\' AS path, 'drop; it' AS note",
+    r"SELECT 'a\nb' AS two_lines",
+    r"SELECT `a\` FROM t WHERE note = 'x;y'",      # no backslash escapes inside backticks
+])
+def test_mysql_backslash_escapes_in_harmless_strings_are_allowed(sql):
+    assert check_read_only(sql, "mysql")
+
+
+def test_a_backslash_is_plain_text_in_sqlite_strings(db):
+    # the string is the single character \, and the query really runs
+    assert db.run_query(r"SELECT '\' AS s, 'drop; it' AS note").rows == [("\\", "drop; it")]
+    with pytest.raises(UnsafeQueryError, match="Only one statement"):
+        check_read_only(r"SELECT '\'; DELETE FROM Track; --'")
+
+
 def test_connection_is_read_only_even_if_guard_bypassed(db):
     with pytest.raises(sqlite3.OperationalError):
         db.conn.execute("DELETE FROM Genre")

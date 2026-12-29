@@ -34,18 +34,26 @@ _FORBIDDEN = re.compile(
 )
 
 
+_MYSQL_DIALECTS = ("mysql", "mariadb")
+
+
 class UnsafeQueryError(ValueError):
     """Raised when a query is not a single read-only statement."""
 
 
-def _closing_quote(sql: str, start: int) -> int:
+def _closing_quote(sql: str, start: int, backslash: bool = False) -> int:
     """Index of the quote that closes the one at ``start``, or -1 if it never closes.
 
     A doubled quote ('', "" or ``) is an escaped quote, so the text goes on after it.
+    With ``backslash`` set, a backslash also escapes the character after it, as
+    in MySQL strings (never in backtick-quoted names).
     """
     quote = sql[start]
     i = start + 1
     while i < len(sql):
+        if backslash and sql[i] == "\\" and quote != "`":
+            i += 2  # the escaped character, whatever it is, stays inside
+            continue
         if sql[i] == quote:
             if sql[i + 1 : i + 2] == quote:
                 i += 2  # escaped quote, still inside
@@ -55,7 +63,7 @@ def _closing_quote(sql: str, start: int) -> int:
     return -1
 
 
-def _strip_comments_and_literals(sql: str, dialect: str = "sqlite") -> str:
+def _strip_comments_and_literals(sql: str, dialect: str = "sqlite", backslash: bool = False) -> str:
     """Remove comments and blank out string literals, so the checks only see real SQL.
 
     The text is read once from left to right, because what a character means
@@ -65,7 +73,8 @@ def _strip_comments_and_literals(sql: str, dialect: str = "sqlite") -> str:
     still see what comes after it.
 
     ``dialect`` matters because the databases do not agree on what quotes a
-    name: ``[name]`` does in SQLite only.
+    name: ``[name]`` does in SQLite only. ``backslash`` reads ``\\'`` inside a
+    string as an escaped quote instead of the end of the string.
     """
     out = []
     i = 0
@@ -84,7 +93,7 @@ def _strip_comments_and_literals(sql: str, dialect: str = "sqlite") -> str:
             out.append(" ")
             i = end + 2
         elif sql[i] in ("'", '"', "`"):
-            end = _closing_quote(sql, i)
+            end = _closing_quote(sql, i, backslash)
             if end == -1:
                 out.append(sql[i:])
                 break
@@ -118,16 +127,30 @@ def check_read_only(sql: str, dialect: str = "sqlite") -> str:
     if not sql or not sql.strip():
         raise UnsafeQueryError("Empty query.")
     cleaned = sql.strip().rstrip(";").strip()
-    scan = _strip_comments_and_literals(cleaned, dialect)
-    if ";" in scan:
-        raise UnsafeQueryError("Only one statement is allowed per query.")
-    if not re.match(r"^\s*(select|with)\b", scan, re.IGNORECASE):
-        raise UnsafeQueryError("Only SELECT (or WITH ... SELECT) queries are allowed.")
-    match = _FORBIDDEN.search(scan)
-    if match:
-        word = (match.group(1) or match.group(0)).upper()
-        raise UnsafeQueryError(f"Keyword '{' '.join(word.split())}' is not allowed.")
+    for scan in _readings(cleaned, dialect):
+        if ";" in scan:
+            raise UnsafeQueryError("Only one statement is allowed per query.")
+        if not re.match(r"^\s*(select|with)\b", scan, re.IGNORECASE):
+            raise UnsafeQueryError("Only SELECT (or WITH ... SELECT) queries are allowed.")
+        match = _FORBIDDEN.search(scan)
+        if match:
+            word = (match.group(1) or match.group(0)).upper()
+            raise UnsafeQueryError(f"Keyword '{' '.join(word.split())}' is not allowed.")
     return cleaned
+
+
+def _readings(sql: str, dialect: str) -> list[str]:
+    """The query with comments and strings stripped, once for each way the database may read it.
+
+    MySQL reads ``\\'`` inside a string as an escaped quote, unless the server
+    runs in NO_BACKSLASH_ESCAPES mode, where the backslash is an ordinary
+    character and the quote ends the string. The checker cannot know the mode,
+    so a MySQL query has to pass under both readings.
+    """
+    readings = [_strip_comments_and_literals(sql, dialect)]
+    if dialect in _MYSQL_DIALECTS:
+        readings.append(_strip_comments_and_literals(sql, dialect, backslash=True))
+    return readings
 
 
 @dataclass
