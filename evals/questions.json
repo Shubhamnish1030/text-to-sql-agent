@@ -23,5 +23,6 @@
   {"id": "q22", "level": "medium", "question": "What was the total revenue from invoices issued in the first quarter of 2023 (January to March)? Round to 2 decimals.", "gold_sql": "SELECT ROUND(SUM(Total), 2) FROM Invoice WHERE InvoiceDate >= '2023-01-01' AND InvoiceDate < '2023-04-01'"},
   {"id": "q23", "level": "medium", "question": "Which billing countries have more than 30 invoices? Show the country and its number of invoices.", "gold_sql": "SELECT BillingCountry, COUNT(*) FROM Invoice GROUP BY BillingCountry HAVING COUNT(*) > 30"},
   {"id": "q24", "level": "medium", "question": "How many tracks are longer than the average track length?", "gold_sql": "SELECT COUNT(*) FROM Track WHERE Milliseconds > (SELECT AVG(Milliseconds) FROM Track)"},
-  {"id": "q25", "level": "hard", "question": "How many albums have more than 20 tracks?", "gold_sql": "SELECT COUNT(*) FROM (SELECT AlbumId FROM Track GROUP BY AlbumId HAVING COUNT(*) > 20) AS big_albums"}
+  {"id": "q25", "level": "hard", "question": "How many albums have more than 20 tracks?", "gold_sql": "SELECT COUNT(*) FROM (SELECT AlbumId FROM Track GROUP BY AlbumId HAVING COUNT(*) > 20) AS big_albums"},
+  {"id": "q26", "level": "easy", "question": "How many customers have no company listed?", "gold_sql": "SELECT COUNT(*) FROM Customer WHERE Company IS NULL"}
 ]
