@@ -137,6 +137,15 @@ class ServerDatabase:
         table = self._require_table(table)
         return [c["name"] for c in self._inspector().get_columns(table, schema=self.schema)]
 
+    def foreign_keys(self, table: str) -> list[tuple[str, str, str | None]]:
+        """A table's foreign keys as (column, referenced table, referenced column)."""
+        table = self._require_table(table)
+        keys = []
+        for fk in self._inspector().get_foreign_keys(table, schema=self.schema):
+            for src, dst in zip(fk["constrained_columns"], fk["referred_columns"]):
+                keys.append((src, fk["referred_table"], dst))
+        return keys
+
     def sample_rows(self, table: str, limit: int = 3) -> QueryResult:
         """The first few rows of a table. ``limit`` is kept between 1 and 10."""
         table = self._require_table(table)

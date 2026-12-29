@@ -92,6 +92,14 @@ class FakeInspector:
         self.asked.append(("columns", table, schema))
         return [{"name": "id", "type": "INTEGER"}, {"name": "customer_id", "type": "INTEGER"}]
 
+    def get_foreign_keys(self, table, schema=None):
+        self.asked.append(("foreign keys", table, schema))
+        return [
+            {"constrained_columns": ["customer_id"], "referred_table": "customers", "referred_columns": ["id"]},
+            # a key over two columns gives one entry for each column
+            {"constrained_columns": ["region", "store"], "referred_table": "stores", "referred_columns": ["region", "code"]},
+        ]
+
 
 @pytest.fixture
 def server_db(monkeypatch):
@@ -110,3 +118,12 @@ def test_server_column_names_come_from_the_inspector(server_db):
     assert server_db.inspector.asked == [("columns", "orders", "sales")]
     with pytest.raises(ValueError, match="Unknown table 'refunds'"):
         server_db.column_names("refunds")
+
+
+def test_server_foreign_keys_come_from_the_inspector(server_db):
+    assert server_db.foreign_keys("orders") == [
+        ("customer_id", "customers", "id"),
+        ("region", "stores", "region"),
+        ("store", "stores", "code"),
+    ]
+    assert server_db.inspector.asked == [("foreign keys", "orders", "sales")]

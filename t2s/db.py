@@ -299,6 +299,17 @@ class Database:
         q = '"' + table.replace('"', '""') + '"'
         return [row[1] for row in self.conn.execute(f"PRAGMA table_info({q})").fetchall()]
 
+    def foreign_keys(self, table: str) -> list[tuple[str, str, str | None]]:
+        """A table's foreign keys as (column, referenced table, referenced column).
+
+        The referenced column is None when the key was declared without one
+        (``REFERENCES customer``), which means the other table's primary key.
+        """
+        table = self._require_table(table)
+        q = '"' + table.replace('"', '""') + '"'
+        # (id, seq, table, from, to, on_update, on_delete, match)
+        return [(fk[3], fk[2], fk[4]) for fk in self.conn.execute(f"PRAGMA foreign_key_list({q})").fetchall()]
+
     def sample_rows(self, table: str, limit: int = 3) -> QueryResult:
         """The first few rows of a table. ``limit`` is kept between 1 and 10."""
         table = self._require_table(table)

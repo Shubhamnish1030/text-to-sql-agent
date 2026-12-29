@@ -91,3 +91,33 @@ def test_column_names_are_in_declared_order(shop):
 def test_column_names_of_an_unknown_table_is_an_error(shop):
     with pytest.raises(ValueError, match="Unknown table 'orders'. Available: big_spenders, customer, order items"):
         shop.column_names("orders")
+
+
+def test_foreign_keys_name_the_column_and_what_it_points_to(shop):
+    assert shop.foreign_keys("order items") == [("customer_id", "customer", "id")]
+    assert shop.foreign_keys("customer") == []
+    assert shop.foreign_keys("big_spenders") == []  # a view has none of its own
+
+
+def test_a_foreign_key_declared_without_a_column_has_none(tmp_path):
+    path = tmp_path / "notes.db"
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE author (id INTEGER PRIMARY KEY);
+        CREATE TABLE note (id INTEGER PRIMARY KEY, author_id INTEGER REFERENCES author);
+    """)
+    conn.close()
+    database = Database(path)
+    try:
+        assert database.foreign_keys("note") == [("author_id", "author", None)]
+    finally:
+        database.close()
+
+
+def test_chinook_foreign_keys(db):
+    assert sorted(db.foreign_keys("Track")) == [
+        ("AlbumId", "Album", "AlbumId"),
+        ("GenreId", "Genre", "GenreId"),
+        ("MediaTypeId", "MediaType", "MediaTypeId"),
+    ]
+    assert sorted(ref for _col, ref, _to in db.foreign_keys("PlaylistTrack")) == ["Playlist", "Track"]
