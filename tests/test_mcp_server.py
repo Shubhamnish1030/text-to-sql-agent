@@ -13,9 +13,11 @@ from t2s.mcp_server import (
     McpServer,
     RpcError,
     error_response,
+    mcp_tools,
     parse_message,
     result_response,
 )
+from t2s.tools import TOOLS
 
 
 def test_a_request_and_a_notification_are_parsed():
@@ -141,3 +143,25 @@ def test_initialize_without_a_protocol_version_is_refused(server):
     reply = send(server, "initialize", {"capabilities": {}})
     assert reply["error"]["code"] == INVALID_PARAMS and "protocolVersion" in reply["error"]["message"]
     assert send(server, "initialize")["error"]["code"] == INVALID_PARAMS  # no params at all
+
+
+def test_tools_list_offers_the_four_database_tools(server):
+    tools = send(server, "tools/list")["result"]["tools"]
+    assert [t["name"] for t in tools] == ["list_tables", "describe_table", "sample_rows", "run_query"]
+    for tool in tools:
+        assert set(tool) == {"name", "description", "inputSchema"}  # no Claude-API-only keys like "strict"
+        assert tool["inputSchema"]["type"] == "object"
+    assert send(server, "tools/list", {"cursor": "ignored"})["result"] == {"tools": tools}
+
+
+def test_final_answer_is_not_offered_over_mcp():
+    # it belongs to the agent loop; an MCP client's own model writes the answer
+    assert "final_answer" in [t["name"] for t in TOOLS]
+    assert "final_answer" not in [t["name"] for t in mcp_tools()]
+
+
+def test_mcp_tools_reuse_the_agents_definitions():
+    by_name = {t["name"]: t for t in TOOLS}
+    for tool in mcp_tools():
+        assert tool["description"] == by_name[tool["name"]]["description"]
+        assert tool["inputSchema"] == by_name[tool["name"]]["input_schema"]

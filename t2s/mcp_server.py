@@ -10,6 +10,7 @@ import json
 from typing import Any, Callable
 
 from .db import DEFAULT_MAX_ROWS
+from .tools import TOOLS
 
 # JSON-RPC 2.0 error codes
 PARSE_ERROR = -32700       # the text is not JSON
@@ -23,6 +24,29 @@ INTERNAL_ERROR = -32603
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 SERVER_NAME = "t2s"
 SERVER_VERSION = "0.1.0"
+
+
+# final_answer is how the agent loop ends a conversation. An MCP client has its
+# own model writing the answer, so only the database tools are offered.
+MCP_TOOL_NAMES = ("list_tables", "describe_table", "sample_rows", "run_query")
+
+
+def mcp_tools() -> list[dict[str, Any]]:
+    """The database tools in the shape MCP's tools/list wants.
+
+    They are the agent's own definitions from ``tools.py``. The Claude API
+    calls the schema ``input_schema``; MCP calls it ``inputSchema`` and has no
+    ``strict`` flag.
+    """
+    by_name = {tool["name"]: tool for tool in TOOLS}
+    return [
+        {
+            "name": name,
+            "description": by_name[name]["description"],
+            "inputSchema": by_name[name]["input_schema"],
+        }
+        for name in MCP_TOOL_NAMES
+    ]
 
 
 class RpcError(Exception):
@@ -90,6 +114,7 @@ class McpServer:
         self._methods: dict[str, Callable[[dict[str, Any]], dict[str, Any]]] = {
             "initialize": self._initialize,
             "ping": self._ping,
+            "tools/list": self._tools_list,
         }
 
     def handle_line(self, line: str) -> str | None:
@@ -143,3 +168,7 @@ class McpServer:
 
     def _ping(self, params: dict[str, Any]) -> dict[str, Any]:
         return {}
+
+    def _tools_list(self, params: dict[str, Any]) -> dict[str, Any]:
+        # The list is short, so it is never split into pages and there is no nextCursor.
+        return {"tools": mcp_tools()}
