@@ -66,6 +66,30 @@ def _closing_quote(sql: str, start: int, backslash: bool = False) -> int:
     return -1
 
 
+def _comment_end(sql: str, start: int, nested: bool) -> int:
+    """Index of the ``*/`` that closes the ``/*`` at ``start``, or -1 if it never closes.
+
+    PostgreSQL lets block comments nest, so there a ``/*`` inside the comment
+    needs its own ``*/`` before the outer one can close.
+    """
+    if not nested:
+        return sql.find("*/", start + 2)
+    depth = 0
+    i = start
+    while i < len(sql):
+        if sql.startswith("/*", i):
+            depth += 1
+            i += 2
+        elif sql.startswith("*/", i):
+            depth -= 1
+            if depth == 0:
+                return i
+            i += 2
+        else:
+            i += 1
+    return -1
+
+
 def _starts_dash_comment(sql: str, i: int, dialect: str) -> bool:
     """True if a ``--`` comment starts at ``i``.
 
@@ -117,7 +141,7 @@ def _strip_comments_and_literals(sql: str, dialect: str = "sqlite", backslash: b
             if dialect in _MYSQL_DIALECTS and sql.startswith("/*+", i):
                 # e.g. /*+ MAX_EXECUTION_TIME(0) */ or /*+ SET_VAR(...) */ would undo the session's limits.
                 raise UnsafeQueryError("Optimizer hints (/*+ ... */) are not allowed: they can lift the query timeout.")
-            end = sql.find("*/", i + 2)
+            end = _comment_end(sql, i, nested=dialect == "postgresql")
             if end == -1:
                 out.append(sql[i:])
                 break

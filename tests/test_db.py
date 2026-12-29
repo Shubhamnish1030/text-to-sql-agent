@@ -269,6 +269,32 @@ def test_a_dollar_sign_that_is_not_a_quote_is_allowed():
     assert check_read_only("SELECT $$ AS x")
 
 
+@pytest.mark.parametrize("sql", [
+    # PostgreSQL closes the comment at the second */, so the ' is inside it and the DELETE runs
+    "SELECT 1 /* /* */ ' */ ; DELETE FROM Track --'",
+    "SELECT 1 /* a /* b */ c ' */, pg_read_file('/etc/passwd') --'",
+    "SELECT 1 /* /* /* */ */ ' */ ; DELETE FROM Track --'",
+    # a nested comment that never closes is kept, so what is in it is still checked
+    "SELECT 1 /* /* */ ; DELETE FROM Track",
+])
+def test_postgres_nested_comments_cannot_hide_sql(sql):
+    with pytest.raises(UnsafeQueryError):
+        check_read_only(sql, "postgresql")
+
+
+def test_postgres_nested_comments_are_stripped_whole():
+    assert check_read_only("SELECT 1 /* outer /* inner; delete */ still a comment; update */", "postgresql")
+    assert check_read_only("SELECT /* a */ 1 /* b */", "postgresql")
+
+
+def test_block_comments_do_not_nest_outside_postgres(db):
+    # SQLite ends the comment at the first */, so the rest is SQL and really runs
+    assert db.run_query("SELECT 1 /* /* */ + 1").rows == [(2,)]
+    for dialect in ("sqlite", "mysql"):
+        with pytest.raises(UnsafeQueryError, match="Only one statement"):
+            check_read_only("SELECT 1 /* /* */ ; DELETE FROM Track /* */ */", dialect)
+
+
 def test_a_backslash_is_plain_text_in_sqlite_strings(db):
     # the string is the single character \, and the query really runs
     assert db.run_query(r"SELECT '\' AS s, 'drop; it' AS note").rows == [("\\", "drop; it")]
