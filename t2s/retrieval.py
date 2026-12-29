@@ -10,7 +10,7 @@ embeddings, no model call, no index to build.
 from __future__ import annotations
 
 import re
-from collections import Counter
+from collections import Counter, deque
 
 # Words that say nothing about which table is meant.
 STOPWORDS = frozenset(
@@ -100,3 +100,52 @@ def relevant_tables(db, question: str, limit: int = 5) -> list[str]:
     """
     ranked = score_tables(question, read_schema(db))
     return [table for table, _score in ranked[:limit]]
+
+
+def read_links(db) -> dict[str, set[str]]:
+    """Which tables are joined by a foreign key, in either direction."""
+    tables = db.list_tables()
+    real_name = {table.lower(): table for table in tables}
+    links: dict[str, set[str]] = {table: set() for table in tables}
+    for table in tables:
+        for _column, other, _other_column in db.foreign_keys(table):
+            other = real_name.get(other.lower())  # a key may spell the table's name in another case
+            if other and other != table:
+                links[table].add(other)
+                links[other].add(table)
+    return links
+
+
+def _path_between(start: str, goal: str, links: dict[str, set[str]]) -> list[str] | None:
+    """The shortest chain of linked tables from ``start`` to ``goal``, both included."""
+    paths = deque([[start]])
+    seen = {start}
+    while paths:
+        path = paths.popleft()
+        if path[-1] == goal:
+            return path
+        for neighbour in sorted(links.get(path[-1], ())):  # sorted: the same path on every run
+            if neighbour not in seen:
+                seen.add(neighbour)
+                paths.append(path + [neighbour])
+    return None
+
+
+def join_tables(tables: list[str], links: dict[str, set[str]], max_between: int = 2) -> list[str]:
+    """The tables needed to join ``tables`` to each other that are not in the list yet.
+
+    A question about artists and tracks names two tables, but the only way from
+    Track to Artist is through Album. For every pair, the tables on the
+    shortest foreign-key path between them are returned, unless that path has
+    more than ``max_between`` tables in the middle.
+    """
+    extra: list[str] = []
+    for i, first in enumerate(tables):
+        for second in tables[i + 1 :]:
+            path = _path_between(first, second, links)
+            if path is None or len(path) - 2 > max_between:
+                continue
+            for table in path[1:-1]:
+                if table not in tables and table not in extra:
+                    extra.append(table)
+    return extra

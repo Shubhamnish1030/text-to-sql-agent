@@ -2,7 +2,7 @@
 
 import pytest
 
-from t2s.retrieval import read_schema, relevant_tables, score_tables, singular, words
+from t2s.retrieval import join_tables, read_links, read_schema, relevant_tables, score_tables, singular, words
 
 
 @pytest.mark.parametrize("name, expected", [
@@ -153,3 +153,38 @@ def test_relevant_tables_respects_the_limit(db):
 def test_relevant_tables_is_empty_when_no_word_matches(db):
     # "songs" are in Track, but word matching cannot know that
     assert relevant_tables(db, "How many songs are there?") == []
+
+
+def test_read_links_follows_foreign_keys_both_ways(db):
+    links = read_links(db)
+    assert links["Album"] == {"Artist", "Track"}        # Album points at Artist, Track points at Album
+    assert links["Artist"] == {"Album"}
+    assert links["PlaylistTrack"] == {"Playlist", "Track"}
+    assert links["Employee"] == {"Customer"}            # its key to itself (ReportsTo) is not a link
+
+
+@pytest.mark.parametrize("tables, extra", [
+    (["Artist", "Track"], ["Album"]),
+    (["Playlist", "Track"], ["PlaylistTrack"]),
+    (["Customer", "Track"], ["Invoice", "InvoiceLine"]),
+    (["Genre", "Track"], []),                            # joined directly
+    (["Track"], []),
+    ([], []),
+    (["Artist", "Genre", "Customer"], ["Album", "Track"]),  # Genre-Customer is too far apart, see below
+])
+def test_join_tables_on_chinook(db, tables, extra):
+    assert join_tables(tables, read_links(db)) == extra
+
+
+def test_join_tables_gives_up_on_far_apart_tables_unless_allowed(db):
+    links = read_links(db)
+    # Genre - Track - InvoiceLine - Invoice - Customer: three tables in between
+    assert join_tables(["Genre", "Customer"], links) == []
+    assert join_tables(["Genre", "Customer"], links, max_between=3) == ["Track", "InvoiceLine", "Invoice"]
+    assert join_tables(["Artist", "Track"], links, max_between=0) == []
+
+
+def test_join_tables_ignores_tables_with_no_path_between_them():
+    links = {"a": {"b"}, "b": {"a"}, "island": set()}
+    assert join_tables(["a", "island"], links) == []
+    assert join_tables(["a", "not in the schema"], links) == []
