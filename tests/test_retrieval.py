@@ -94,7 +94,23 @@ def test_id_columns_do_not_make_every_table_match():
 
 def test_ties_come_out_in_alphabetical_order():
     schema = {"zebra": ["name"], "Apple": ["name"], "mango": ["name"]}
-    assert score_tables("name", schema) == [("Apple", 1.0), ("mango", 1.0), ("zebra", 1.0)]
+    ranked = score_tables("name", schema)
+    assert [table for table, _ in ranked] == ["Apple", "mango", "zebra"]
+    assert len({score for _, score in ranked}) == 1
+
+
+def test_a_column_word_counts_for_less_the_more_tables_have_it():
+    schema = {
+        "artist": ["id", "name"],
+        "genre": ["id", "name"],
+        "label": ["id", "name", "country"],
+        "track": ["id", "name", "milliseconds"],
+    }
+    ranked = dict(score_tables("name and milliseconds", schema))
+    assert ranked["artist"] == ranked["genre"] == ranked["label"] == pytest.approx(0.25)  # "name" is in all four
+    assert ranked["track"] == pytest.approx(1.25)                                         # "milliseconds" only here
+    # a word of the table's own name is not a column word, so it does not dilute the others
+    assert dict(score_tables("country", schema)) == {"label": 1.0}
 
 
 def test_singular_and_plural_do_not_matter():

@@ -10,6 +10,7 @@ embeddings, no model call, no index to build.
 from __future__ import annotations
 
 import re
+from collections import Counter
 
 # Words that say nothing about which table is meant.
 STOPWORDS = frozenset(
@@ -60,19 +61,26 @@ def score_tables(question: str, schema: dict[str, list[str]]) -> list[tuple[str,
     ``schema`` maps each table name to its column names. A table scores for
     the share of its own name the question mentions ("invoice" is all of
     Invoice but half of InvoiceLine) and, less, for each question word found in
-    its column names. Tables that share nothing are left out, and ties are
+    its column names. A column word counts for less the more tables have it:
+    "name" is in half the schema and says little, "milliseconds" is in one
+    table and says a lot. Tables that share nothing are left out, and ties are
     in alphabetical order so the result is the same on every run.
     """
     asked = set(words(question))
+    name_words = {table: set(words(table)) for table in schema}
+    # A word of the table's own name is not counted again for TrackId or track_name,
+    # and "id" is in nearly every table, so it tells them apart no better than "the".
+    column_words = {
+        table: {word for column in columns for word in words(column)} - name_words[table] - {"id"}
+        for table, columns in schema.items()
+    }
+    tables_with = Counter(word for found in column_words.values() for word in found)
+
     scored = []
-    for table, columns in schema.items():
-        table_words = set(words(table))
-        # A word of the table's own name is not counted again for TrackId or track_name,
-        # and "id" is in nearly every table, so it tells them apart no better than "the".
-        column_words = {word for column in columns for word in words(column)} - table_words - {"id"}
-        score = COLUMN_NAME_WEIGHT * len(asked & column_words)
-        if table_words:
-            score += TABLE_NAME_WEIGHT * len(asked & table_words) / len(table_words)
+    for table in schema:
+        score = sum(COLUMN_NAME_WEIGHT / tables_with[word] for word in asked & column_words[table])
+        if name_words[table]:
+            score += TABLE_NAME_WEIGHT * len(asked & name_words[table]) / len(name_words[table])
         if score > 0:
             scored.append((table, score))
     return sorted(scored, key=lambda item: (-item[1], item[0].lower()))
