@@ -2,7 +2,7 @@
 
 import pytest
 
-from t2s.retrieval import score_tables, singular, words
+from t2s.retrieval import read_schema, relevant_tables, score_tables, singular, words
 
 
 @pytest.mark.parametrize("name, expected", [
@@ -100,3 +100,40 @@ def test_ties_come_out_in_alphabetical_order():
 def test_singular_and_plural_do_not_matter():
     assert score_tables("customer", SHOP)[0][0] == "customers"
     assert score_tables("ORDER ITEMS", SHOP)[0][0] == "order_items"
+
+
+def test_read_schema_lists_every_table_with_its_columns(db):
+    schema = read_schema(db)
+    assert sorted(schema) == sorted(db.list_tables()) and len(schema) == 11
+    assert schema["Genre"] == ["GenreId", "Name"]
+    assert schema["PlaylistTrack"] == ["PlaylistId", "TrackId"]
+
+
+@pytest.mark.parametrize("question, expected_first", [
+    ("How many customers are there?", ["Customer"]),
+    ("List all media types.", ["MediaType"]),
+    ("How many invoices were issued in 2022?", ["Invoice"]),
+    ("How many tracks does the album 'Let There Be Rock' have?", ["Track", "Album"]),
+    ("Which employees report directly to Andrew Adams?", ["Employee"]),
+])
+def test_relevant_tables_on_chinook_start_with_the_tables_the_question_names(db, question, expected_first):
+    assert relevant_tables(db, question)[: len(expected_first)] == expected_first
+
+
+def test_relevant_tables_finds_both_sides_of_a_join(db):
+    found = relevant_tables(db, "Which genre has the most tracks?", limit=2)
+    assert sorted(found) == ["Genre", "Track"]
+    found = relevant_tables(db, "List the names of playlists that contain more than 1000 tracks.", limit=3)
+    assert sorted(found) == ["Playlist", "PlaylistTrack", "Track"]
+
+
+def test_relevant_tables_respects_the_limit(db):
+    question = "customers, employees, invoices, tracks, albums, artists and genres"
+    assert len(relevant_tables(db, question)) == 5
+    assert len(relevant_tables(db, question, limit=2)) == 2
+    assert len(relevant_tables(db, question, limit=50)) >= 7
+
+
+def test_relevant_tables_is_empty_when_no_word_matches(db):
+    # "songs" are in Track, but word matching cannot know that
+    assert relevant_tables(db, "How many songs are there?") == []

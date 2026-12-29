@@ -76,3 +76,19 @@ def score_tables(question: str, schema: dict[str, list[str]]) -> list[tuple[str,
         if score > 0:
             scored.append((table, score))
     return sorted(scored, key=lambda item: (-item[1], item[0].lower()))
+
+
+def read_schema(db) -> dict[str, list[str]]:
+    """Every table of ``db`` with its column names, in the shape ``score_tables`` takes."""
+    return {table: db.column_names(table) for table in db.list_tables()}
+
+
+def relevant_tables(db, question: str, limit: int = 5) -> list[str]:
+    """The tables of ``db`` that ``question`` is most likely about, best first, at most ``limit``.
+
+    The list is empty when the question shares no word with the schema. That
+    is not proof that no table fits ("songs" are in Track), so callers should
+    treat the result as a place to start and not as the only tables allowed.
+    """
+    ranked = score_tables(question, read_schema(db))
+    return [table for table, _score in ranked[:limit]]
