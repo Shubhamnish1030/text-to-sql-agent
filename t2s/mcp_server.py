@@ -22,6 +22,7 @@ import sys
 from typing import Any, Callable, TextIO
 
 from .db import DEFAULT_MAX_ROWS, DEFAULT_TIMEOUT_S
+from .retrieval import suggest_tables
 from .tools import TOOLS, ToolError, execute_tool
 
 # JSON-RPC 2.0 error codes
@@ -40,12 +41,34 @@ SERVER_VERSION = "0.1.0"
 
 # final_answer is how the agent loop ends a conversation. An MCP client has its
 # own model writing the answer, so only the database tools are offered.
-MCP_TOOL_NAMES = ("list_tables", "describe_table", "sample_rows", "run_query")
+MCP_TOOL_NAMES = ("list_tables", "find_tables", "describe_table", "sample_rows", "run_query")
+
+# Offered over MCP only. The agent can be given the same suggestion up front (hint_tables).
+FIND_TABLES_TOOL = {
+    "name": "find_tables",
+    "description": (
+        "Suggest which tables a question is about, by matching its words to table and column names, "
+        "plus the tables needed to join them. Useful when list_tables is long. "
+        "The result is a guess: an empty result does not mean no table fits."
+    ),
+    "input_schema": {
+        "type": "object",
+        "properties": {"question": {"type": "string", "description": "The question in plain language."}},
+        "required": ["question"],
+        "additionalProperties": False,
+    },
+}
+
+
+def _definitions() -> dict[str, dict[str, Any]]:
+    """Every tool this server knows, by name, in the Claude API's shape."""
+    return {**{tool["name"]: tool for tool in TOOLS}, "find_tables": FIND_TABLES_TOOL}
 
 
 # Shown by clients in their tool lists and permission prompts.
 TOOL_TITLES = {
     "list_tables": "List tables",
+    "find_tables": "Find tables for a question",
     "describe_table": "Describe a table",
     "sample_rows": "Show sample rows",
     "run_query": "Run a read-only SQL query",
@@ -72,12 +95,12 @@ ROWS_SCHEMA = {
 def mcp_tools() -> list[dict[str, Any]]:
     """The database tools in the shape MCP's tools/list wants.
 
-    They are the agent's own definitions from ``tools.py``. The Claude API
+    They are the agent's own definitions from ``tools.py`` (plus find_tables). The Claude API
     calls the schema ``input_schema``; MCP calls it ``inputSchema`` and has no
     ``strict`` flag. One thing differs: strict schemas cannot have optional
     arguments, MCP schemas can, so ``limit`` of sample_rows is optional here.
     """
-    by_name = {tool["name"]: tool for tool in TOOLS}
+    by_name = _definitions()
     tools = []
     for name in MCP_TOOL_NAMES:
         schema = copy.deepcopy(by_name[name]["input_schema"])  # never edit the agent's own schema
@@ -106,7 +129,7 @@ def argument_problem(name: str, arguments: dict[str, Any]) -> str | None:
     them (``strict``). An MCP client may send anything, so the names and types
     are checked here. Missing arguments are left to ``execute_tool``.
     """
-    properties = next(t for t in TOOLS if t["name"] == name)["input_schema"]["properties"]
+    properties = _definitions()[name]["input_schema"]["properties"]
     unknown = [key for key in arguments if key not in properties]
     if unknown:
         return f"Tool '{name}' has no argument named: {', '.join(unknown)}"
@@ -268,6 +291,8 @@ class McpServer:
         problem = argument_problem(name, arguments)
         if problem:
             return {"content": [{"type": "text", "text": f"Error: {problem}"}], "isError": True}
+        if name == "find_tables":
+            return self._find_tables(arguments)
         if name == "sample_rows":
             arguments = {"limit": DEFAULT_SAMPLE_ROWS, **arguments}
         try:
@@ -283,6 +308,19 @@ class McpServer:
                 "truncated": result.truncated,
             }
         return reply
+
+    def _find_tables(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        if "question" not in arguments:
+            text = "Error: Tool 'find_tables' is missing a required argument: question"
+            return {"content": [{"type": "text", "text": text}], "isError": True}
+        matched, joins = suggest_tables(self.db, arguments["question"])
+        if not matched:
+            text = "No table or column name shares a word with the question. Use list_tables to see what exists."
+        else:
+            text = f"Tables that match the question: {', '.join(matched)}"
+            if joins:
+                text += f"\nTables needed to join them: {', '.join(joins)}"
+        return {"content": [{"type": "text", "text": text}], "isError": False}
 
 
 def serve(server: McpServer, stdin: TextIO, stdout: TextIO) -> None:

@@ -154,9 +154,9 @@ def test_initialize_without_a_protocol_version_is_refused(server):
     assert send(server, "initialize")["error"]["code"] == INVALID_PARAMS  # no params at all
 
 
-def test_tools_list_offers_the_four_database_tools(server):
+def test_tools_list_offers_the_database_tools(server):
     tools = send(server, "tools/list")["result"]["tools"]
-    assert [t["name"] for t in tools] == ["list_tables", "describe_table", "sample_rows", "run_query"]
+    assert [t["name"] for t in tools] == ["list_tables", "find_tables", "describe_table", "sample_rows", "run_query"]
     for tool in tools:
         # no Claude-API-only keys like "strict"
         assert set(tool) <= {"name", "description", "inputSchema", "outputSchema", "annotations"}
@@ -173,6 +173,8 @@ def test_final_answer_is_not_offered_over_mcp():
 def test_mcp_tools_reuse_the_agents_definitions():
     by_name = {t["name"]: t for t in TOOLS}
     for tool in mcp_tools():
+        if tool["name"] == "find_tables":
+            continue  # the one tool that only exists over MCP
         assert tool["description"] == by_name[tool["name"]]["description"]
         if tool["name"] != "sample_rows":
             assert tool["inputSchema"] == by_name[tool["name"]]["input_schema"]
@@ -441,7 +443,7 @@ def test_the_server_works_as_a_real_subprocess(db):
     replies = [json.loads(line) for line in done.stdout.splitlines()]
     assert [r["id"] for r in replies] == [1, 2, 3, 4]
     assert replies[0]["result"]["protocolVersion"] == "2025-06-18"
-    assert len(replies[1]["result"]["tools"]) == 4
+    assert len(replies[1]["result"]["tools"]) == 5
     assert replies[2]["result"]["structuredContent"]["rows"] == [[275]]
     assert replies[3]["result"]["isError"] is True
     assert "serving chinook.db" in done.stderr
@@ -455,3 +457,30 @@ def test_every_tool_is_marked_read_only(server):
         assert notes["openWorldHint"] is False
         assert notes["title"] and notes["title"] != tool["name"]
     assert len({t["annotations"]["title"] for t in tools}) == len(tools)
+
+
+def test_find_tables_suggests_tables_and_the_joins_between_them(server):
+    result = call(server, "find_tables", {"question": "playlists and artists"})
+    assert result["isError"] is False and "structuredContent" not in result
+    assert text_of(result).splitlines() == [
+        "Tables that match the question: Artist, Playlist, PlaylistTrack, Album",
+        "Tables needed to join them: Track",
+    ]
+
+
+def test_find_tables_says_when_nothing_matches_and_points_to_list_tables(server):
+    result = call(server, "find_tables", {"question": "How many songs are there?"})
+    assert result["isError"] is False
+    assert text_of(result) == (
+        "No table or column name shares a word with the question. Use list_tables to see what exists."
+    )
+
+
+@pytest.mark.parametrize("arguments, problem", [
+    ({}, "Tool 'find_tables' is missing a required argument: question"),
+    ({"question": 5}, "Argument 'question' of tool 'find_tables' must be a string, got 5"),
+    ({"q": "tracks"}, "Tool 'find_tables' has no argument named: q"),
+])
+def test_find_tables_checks_its_arguments_like_the_other_tools(server, arguments, problem):
+    result = call(server, "find_tables", arguments)
+    assert result["isError"] is True and text_of(result) == f"Error: {problem}"

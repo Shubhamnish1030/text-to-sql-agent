@@ -181,6 +181,7 @@ A client starts the program itself and talks to it over stdin/stdout. For client
 | Tool | What it does |
 |---|---|
 | `list_tables` | Names of all tables and views. |
+| `find_tables` | A guess at which tables a question is about, from matching its words to table and column names. Only offered over MCP. |
 | `describe_table` | Columns, types, keys, foreign keys and row count of one table. |
 | `sample_rows` | A few example rows (`limit` 1-10, default 3). |
 | `run_query` | One read-only `SELECT`, as a text table and as structured rows. |
