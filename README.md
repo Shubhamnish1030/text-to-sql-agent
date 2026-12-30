@@ -215,7 +215,7 @@ A client starts the program itself and talks to it over stdin/stdout. For client
 
 Every query goes through the same validator, read-only connection, timeout and row cap as the agent's own queries (see [Safety](#safety)). A refused or failing query comes back as a tool result with `isError` set, so the client's model can read the message and fix its SQL. `final_answer` is not offered, because it only exists to end the agent's own loop.
 
-The server ([`t2s/mcp_server.py`](t2s/mcp_server.py)) is JSON-RPC written by hand on the standard library: `initialize`, `ping`, `tools/list` and `tools/call` over the stdio transport, protocol revisions 2024-11-05 to 2025-06-18. The tests drive it line by line and as a real subprocess over pipes. It has not been tried with Claude Desktop or another real MCP client yet.
+The server ([`t2s/mcp_server.py`](t2s/mcp_server.py)) is JSON-RPC written by hand on the standard library: `initialize`, `ping`, `tools/list` and `tools/call` over the stdio transport, protocol revisions 2024-11-05 to 2025-06-18. The tests drive it line by line and as a real subprocess over pipes. [`scripts/check_mcp_client.py`](scripts/check_mcp_client.py) goes one step further and drives the server with the official MCP Python client library (`pip install mcp`, tried with version 2.4.1): it starts the server, lists the tools, calls each one, and checks that a `DELETE` is refused. It has not been tried with Claude Desktop or another desktop client yet.
 
 ## Use it from Python
 
@@ -350,7 +350,7 @@ tests/          offline unit tests
 - [ ] Schema retrieval with embeddings, so that "songs" finds `Track`
 - [ ] Larger benchmark (Spider / BIRD dev subset)
 - [ ] Charts for numeric results
-- [x] MCP server, so other MCP clients can use the database tools (not yet tried with a real client)
+- [x] MCP server, so other MCP clients can use the database tools (checked with the official MCP Python client, not yet with a desktop client)
 
 ## License
 
